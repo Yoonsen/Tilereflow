@@ -1,0 +1,1327 @@
+/* ==========================================================================
+   Tilereflow v1.4 — To-delt arkitektur:
+   1. Bibliotek (Bokhylle, NB.no-søk, Kamera/Bildeopplasting)
+   2. Dedikert Bokleser (100% skjermflate + tidsstyrte flytende piller ved trykk)
+   ========================================================================== */
+
+:root {
+  --bg-page-light: #f3EFE6;
+  --bg-page-dark: #111317;
+
+  --bg-panel-light: #ffffff;
+  --bg-panel-dark: #1b1e24;
+
+  --bg-subtle-light: #e8e2d5;
+  --bg-subtle-dark: #252932;
+
+  --text-primary-light: #1c1a17;
+  --text-primary-dark: #f2efe9;
+
+  --text-muted-light: #5c574f;
+  --text-muted-dark: #a6a198;
+
+  --border-light: #d6cfc2;
+  --border-dark: #323742;
+
+  --brand-light: #1d4ed8;
+  --brand-dark: #60a5fa;
+
+  --brand-contrast-light: #ffffff;
+  --brand-contrast-dark: #0f172a;
+
+  --accent-warm-light: #b45309;
+  --accent-warm-dark: #fbbf24;
+
+  --bg-page: var(--bg-page-light);
+  --bg-panel: var(--bg-panel-light);
+  --bg-subtle: var(--bg-subtle-light);
+  --text-primary: var(--text-primary-light);
+  --text-muted: var(--text-muted-light);
+  --border-color: var(--border-light);
+  --brand-color: var(--brand-light);
+  --brand-contrast: var(--brand-contrast-light);
+  --accent-warm: var(--accent-warm-light);
+
+  @media (prefers-color-scheme: dark) {
+    --bg-page: var(--bg-page-dark);
+    --bg-panel: var(--bg-panel-dark);
+    --bg-subtle: var(--bg-subtle-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-muted: var(--text-muted-dark);
+    --border-color: var(--border-dark);
+    --brand-color: var(--brand-dark);
+    --brand-contrast: var(--brand-contrast-dark);
+    --accent-warm: var(--accent-warm-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --bg-page: light-dark(var(--bg-page-light), var(--bg-page-dark));
+    --bg-panel: light-dark(var(--bg-panel-light), var(--bg-panel-dark));
+    --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --border-color: light-dark(var(--border-light), var(--border-dark));
+    --brand-color: light-dark(var(--brand-light), var(--brand-dark));
+    --brand-contrast: light-dark(var(--brand-contrast-light), var(--brand-contrast-dark));
+    --accent-warm: light-dark(var(--accent-warm-light), var(--accent-warm-dark));
+  }
+
+  color-scheme: light dark;
+  accent-color: var(--brand-color);
+  --target-size: 24px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  margin: 0;
+}
+
+p,
+li {
+  text-wrap: pretty;
+  margin: 0;
+}
+
+img,
+video,
+canvas {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+:where(
+  button,
+  select,
+  textarea,
+  input:not([type="checkbox"], [type="radio"]),
+  [role="button"],
+  nav a,
+  label:has(input[type="checkbox"], input[type="radio"], input[type="file"])
+) {
+  min-block-size: var(--target-size);
+  min-inline-size: var(--target-size);
+}
+
+:where(
+  [role="button"],
+  nav a,
+  label:has(input[type="checkbox"], input[type="radio"], input[type="file"])
+) {
+  display: inline-flex;
+  align-items: center;
+}
+
+:where(nav, nav ul, .toolbar) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* ==========================================================================
+   Veksling mellom Del 1 (Bibliotek) og Del 2 (Dedikert Bokleser)
+   ========================================================================== */
+
+body[data-app-screen="library"] #reader-view {
+  display: none !important;
+}
+
+body[data-app-screen="reader"] #library-view {
+  display: none !important;
+}
+
+/* ==========================================================================
+   Oppdateringsvarsel (som i neo-dhlab)
+   ========================================================================== */
+
+.update-banner {
+  position: fixed;
+  top: max(0.5rem, env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  inline-size: min(94vw, 54rem);
+  padding: 0.65rem 1rem;
+  background-color: var(--bg-panel);
+  border: 2px solid var(--brand-color);
+  border-radius: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+}
+
+.update-banner[hidden] {
+  display: none;
+}
+
+.update-banner-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+}
+
+.update-dot {
+  inline-size: 0.6rem;
+  block-size: 0.6rem;
+  border-radius: 50%;
+  background-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22);
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+/* ==========================================================================
+   DEL 1: BIBLIOTEK & KILDEVELGER
+   ========================================================================== */
+
+.library-view {
+  max-inline-size: 76rem;
+  margin: 0 auto;
+  padding: max(0.75rem, env(safe-area-inset-top, 0px))
+    max(1rem, env(safe-area-inset-right, 0px))
+    max(2.5rem, env(safe-area-inset-bottom, 0px))
+    max(1rem, env(safe-area-inset-left, 0px));
+}
+
+.library-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.25rem;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 0.85rem;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.brand-group {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.brand-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.6rem;
+  block-size: 2.6rem;
+  border-radius: 0.65rem;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.title-with-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.brand-group h1 {
+  font-size: clamp(1.2rem, 1rem + 0.7vw, 1.55rem);
+  font-weight: 780;
+  letter-spacing: -0.01em;
+}
+
+.version-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border-color);
+}
+
+.subtitle {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.resume-btn {
+  padding: 0.55rem 1.1rem;
+  font-size: 0.92rem;
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.22);
+}
+
+.library-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.library-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+}
+
+.action-card {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 0.85rem;
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.action-card h2 {
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.action-card p {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-top: 0.25rem;
+}
+
+.library-section {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 0.85rem;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.section-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.section-header-row h2 {
+  font-size: 1.08rem;
+  font-weight: 750;
+}
+
+.nb-search-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  flex: 1 1 20rem;
+  max-inline-size: 32rem;
+}
+
+.nb-search-form input[type="search"] {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+}
+
+/* Bokhylle-kort */
+.book-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.9rem;
+}
+
+.book-grid[hidden] {
+  display: none;
+}
+
+.book-card {
+  font: inherit;
+  text-align: left;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  padding: 0.65rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  color: var(--text-primary);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.book-card:hover,
+.book-card:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--brand-color);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+}
+
+.book-cover {
+  position: relative;
+  block-size: 9.5rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-subtle);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-color);
+}
+
+.book-cover img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.synthetic-cover {
+  background: linear-gradient(135deg, #e9dec4, #d5c39c);
+  color: #292218;
+}
+
+.cover-glyph {
+  font-size: 2.75rem;
+}
+
+.book-tag {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  background-color: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+}
+
+.book-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.book-card-body h3 {
+  font-size: 0.94rem;
+  font-weight: 720;
+  line-height: 1.25;
+}
+
+.book-author {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--brand-color);
+}
+
+.book-meta-note {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   DEL 2: DEDIKERT BOKLESER (100% skjermflate + Tidsstyrte Piller ved trykk)
+   ========================================================================== */
+
+.reader-view {
+  position: relative;
+  min-block-size: 100dvh;
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-page);
+}
+
+.reader-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 62rem;
+  margin: 0 auto;
+  min-block-size: 100dvh;
+}
+
+/* Selve boksiden fyller hele skjermen (100dvh minus 1.7rem mikro-statuslinje) */
+.liquid-reader {
+  --liquid-line-gap: 0.65rem;
+  --liquid-word-gap: 0.55rem;
+  --sampled-paper-bg: #f6efe0;
+  flex: 1;
+  inline-size: 100%;
+  min-block-size: calc(100dvh - 1.85rem);
+  max-block-size: calc(100dvh - 1.85rem);
+  overflow-y: auto;
+  padding: max(1.35rem, env(safe-area-inset-top, 0px) + 0.75rem)
+    clamp(1rem, 4vw, 3rem)
+    2.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  /* Midtstilt: ordutklippene har grunnlinjen i fast avstand fra midten (linjer med store
+     bokstaver får like mye ekstra luft over og under), ikke fra bunnkanten. */
+  align-items: center;
+  align-content: flex-start;
+  row-gap: var(--liquid-line-gap);
+  column-gap: var(--liquid-word-gap);
+  transition: background-color 0.2s ease;
+  touch-action: pan-y;
+}
+
+/* Fargevalg (Aa → Farger). --reader-bg settes fra app.js (Papir = målt papirtone). */
+.liquid-reader {
+  background-color: var(--reader-bg, var(--sampled-paper-bg, #f7f2e4));
+  color: #141923;
+}
+
+.liquid-reader.palette-night {
+  color: #ece7da;
+}
+
+/* Hvert ord har to lag oppå hverandre: originalt utklipp og renset tekst.
+   Glideren «Boksiden ↔ Renset tekst» styrer bare gjennomsiktigheten. */
+/* WCAG 1.4.10 Reflow: ingen ordbrikke får bli bredere enn leseflaten (ingen sideveis
+   skrolling ved 320 px og stor forstørrelse). Bredere ord skaleres ned proporsjonalt. */
+.word-token {
+  max-width: 100%;
+}
+
+.word-stack {
+  position: relative;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.word-stack canvas {
+  max-width: 100%;
+  height: auto;
+}
+
+.word-stack .word-orig {
+  opacity: var(--orig-opacity, 0);
+}
+
+.word-stack .word-ink {
+  position: absolute;
+  inset: 0;
+  opacity: var(--ink-opacity, 1);
+}
+
+.liquid-reader:not(.shows-original) .word-orig {
+  visibility: hidden;
+}
+
+/* Originalen: hvitbalanse per fargekanal (SVG-filteret #orig-paper-balance, stigningene settes
+   fra målt papirfarge i app.js) gjør papiret hvitt, og multiplisering lar det smelte inn i
+   bakgrunnen, så bare blekket med litt struktur blir igjen. */
+.liquid-reader.palette-paper .word-orig,
+.liquid-reader.palette-white .word-orig,
+.liquid-reader.palette-sepia .word-orig {
+  filter: url(#orig-paper-balance);
+  mix-blend-mode: multiply;
+}
+
+/* Hvit: helt grå blekk */
+.liquid-reader.palette-white .word-orig {
+  filter: url(#orig-paper-balance) grayscale(1);
+}
+
+.liquid-reader.palette-sepia .word-orig {
+  filter: url(#orig-paper-balance) grayscale(0.6);
+}
+
+/* Natt: hvitbalanse, grå og inverter (papir → svart, blekk → lyst) med varm tone */
+.liquid-reader.palette-night .word-orig {
+  filter: url(#orig-paper-balance) grayscale(1) invert(1) sepia(0.2);
+  mix-blend-mode: screen;
+}
+
+.liquid-reader.soft-edges .word-ink {
+  filter: blur(var(--ink-blur, 0px));
+}
+
+/* Mikro-statuslinje helt nederst på boksiden (som på Kindle Paperwhite) */
+.book-micro-statusbar {
+  block-size: 1.85rem;
+  padding: 0 clamp(0.85rem, 3vw, 2rem) env(safe-area-inset-bottom, 0px);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.73rem;
+  color: var(--text-muted);
+  background-color: var(--bg-page);
+  border-top: 1px solid rgba(128, 128, 128, 0.15);
+  user-select: none;
+}
+
+/* ==========================================================================
+   FLYTENDE PILLER (Transient HUD — vises ved trykk og fader ut etter ~4 sek)
+   ========================================================================== */
+
+.hud-top-pills,
+.hud-bottom-pills {
+  position: fixed;
+  left: 50%;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 999px;
+  background-color: rgba(20, 23, 30, 0.86);
+  color: #f8fafc;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.hud-top-pills {
+  top: max(0.75rem, env(safe-area-inset-top, 0px) + 0.4rem);
+  transform: translate(-50%, -14px);
+  inline-size: auto;
+  max-inline-size: 94vw;
+  justify-content: center;
+  gap: 0.55rem;
+}
+
+.hud-bottom-pills {
+  bottom: max(2.25rem, env(safe-area-inset-bottom, 0px) + 1.8rem);
+  transform: translate(-50%, 14px);
+}
+
+/* Når brukeren trykker på skjermen, får reader-view klassen .hud-visible */
+.reader-view.hud-visible .hud-top-pills,
+.reader-view.hud-visible .hud-bottom-pills {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+.reader-view.no-book-pager .hud-bottom-pills {
+  display: none;
+}
+
+.hud-center-group,
+.hud-right-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.hud-book-title {
+  font-size: 0.8rem;
+  font-weight: 650;
+  max-inline-size: 18rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 40em) {
+  .hud-book-title {
+    display: none;
+  }
+}
+
+.hud-pill-btn {
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 680;
+  padding: 0.38rem 0.82rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, transform 0.1s ease;
+}
+
+.hud-pill-btn:hover,
+.hud-pill-btn:focus-visible {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.hud-pill-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.hud-aa-btn {
+  background-color: #2563eb;
+  border-color: transparent;
+}
+
+.hud-aa-btn:hover {
+  background-color: #1d4ed8;
+}
+
+.hud-page-select-wrap select {
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  max-inline-size: 12rem;
+}
+
+.cache-status-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.cache-status-pill.is-ready {
+  background-color: rgba(22, 163, 74, 0.28);
+  color: #86efac;
+}
+
+/* ==========================================================================
+   FLYTTBAR POPOVER-SKUFF FOR "Aa Utseende" OG MODAL FOR "✂️ Utsnitt"
+   ========================================================================== */
+
+.aa-settings-sheet {
+  position: fixed;
+  top: max(4.1rem, env(safe-area-inset-top, 0px) + 3.6rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+  inline-size: min(94vw, 44rem);
+  max-block-size: 80dvh;
+  overflow-y: auto;
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 1rem;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+}
+
+.aa-settings-sheet[hidden] {
+  display: none;
+}
+
+.sheet-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.1rem;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.95rem;
+}
+
+.sheet-title-group,
+.sheet-actions-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.aa-settings-sheet .theme-pills {
+  padding: 0.75rem 1.1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+/* Modal / Overlay for Originalbilde & Utsnitt */
+.crop-inspector-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background-color: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(0.75rem, env(safe-area-inset-top, 0px)) 0.75rem;
+}
+
+.crop-inspector-sheet[hidden] {
+  display: none;
+}
+
+.crop-inspector-sheet .source-panel {
+  inline-size: min(96vw, 60rem);
+  max-block-size: 92dvh;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+}
+
+/* ==========================================================================
+   Felles kontroller, Knapper, Slidere og LAB-flis
+   ========================================================================== */
+
+select,
+input[type="url"],
+input[type="text"] {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 0.45rem;
+  padding: 0.4rem 0.65rem;
+}
+
+.primary-btn,
+.secondary-btn,
+.file-upload-btn,
+.pill-btn {
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  border-radius: 0.5rem;
+  padding: 0.42rem 0.85rem;
+  cursor: pointer;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.primary-btn,
+.file-upload-btn,
+.pill-btn.active {
+  background-color: var(--brand-color);
+  color: var(--brand-contrast);
+  border-color: transparent;
+}
+
+.file-upload-btn {
+  gap: 0.4rem;
+  position: relative;
+  align-self: flex-start;
+}
+
+.file-upload-btn input[type="file"] {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+.iiif-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.iiif-input-row input {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1.1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.panel-header h2 {
+  font-size: 1rem;
+}
+
+.panel-hint {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.canvas-stage {
+  padding: 0.75rem;
+  background-color: var(--bg-subtle);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow: auto;
+  flex: 1;
+}
+
+.canvas-wrapper {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--border-color);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+#source-canvas {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+#overlay-canvas {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+}
+
+.panel-footer {
+  padding: 0.6rem 1.1rem;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.controls-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.8rem 1.1rem;
+  padding: 0.85rem 1.1rem;
+  background-color: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.slider-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.slider-label-row output {
+  font-variant-numeric: tabular-nums;
+  color: var(--brand-color);
+  font-weight: 700;
+}
+
+.slider-group input[type="range"] {
+  inline-size: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* LAB-detaljer */
+.trace-lab-details {
+  background-color: var(--bg-panel);
+}
+
+.trace-lab-summary {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.1rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.trace-lab-summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure-chevron {
+  display: inline-block;
+  transition: transform 0.18s ease;
+}
+
+.trace-lab-details[open] .disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+.trace-title-group,
+.summary-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+
+.debug-badge {
+  background-color: var(--accent-warm);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.68rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+}
+
+.summary-chip,
+.perf-pill {
+  font-size: 0.74rem;
+  font-weight: 650;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+}
+
+.trace-debug-bar {
+  padding: 0.75rem 1.1rem;
+  border-top: 1px dashed var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.trace-mode-buttons,
+.trace-debug-Controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  font-size: 0.78rem;
+}
+
+.debug-btn,
+.mini-btn {
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  padding: 0.28rem 0.6rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.debug-btn.active {
+  background-color: var(--brand-color);
+  color: var(--brand-contrast);
+  border-color: transparent;
+}
+
+.mini-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.mini-control input[type="range"] {
+  inline-size: 5rem;
+}
+
+.word-loupe-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background-color: var(--bg-subtle);
+  border-radius: 0.5rem;
+}
+
+.word-loupe-panel[hidden] {
+  display: none;
+}
+
+.loupe-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  background-color: var(--bg-panel);
+  padding: 0.4rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--border-color);
+}
+
+.loupe-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.deskew-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.5rem;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  font-size: 0.78rem;
+}
+
+.deskew-pill input[type="range"] {
+  inline-size: 4.5rem;
+}
+
+/* Ord-tokens, avsnittsinnrykk og sammensydd orddeling (bok- + bad -> bokbad) */
+.liquid-paragraph-break {
+  flex-basis: 100%;
+  block-size: calc(var(--liquid-line-gap, 0.65rem) * 0.75);
+}
+
+.word-token.paragraph-indent-token {
+  margin-inline-start: calc(var(--liquid-word-gap, 0.55rem) * 2.35);
+}
+
+/* Sammensydd orddelings-token (vises når teksten flyter i continuous-liquid-flow) */
+.word-token.hyphen-merged-token {
+  gap: 0;
+  border-bottom: 1px dotted rgba(180, 83, 9, 0.35);
+}
+
+.word-token.hyphen-merged-token .word-stack + .word-stack {
+  margin-inline-start: -1px;
+}
+
+.liquid-reader.preserve-original-lines .hyphen-merged-token {
+  display: none;
+}
+
+.liquid-reader.continuous-liquid-flow .hyphen-orig-part,
+.liquid-reader.continuous-liquid-flow .hyphen-orig-next-part {
+  display: none;
+}
+
+/* Mykt linjeskift mellom originale boklinjer:
+   - Aktivt når det er ekstra plass på skjermen (preserve-original-lines)
+   - Skjult når teksten trenger å flyte kontinuerlig på smal skjerm / ved zoom (continuous-liquid-flow) */
+.liquid-line-break {
+  flex-basis: 100%;
+  block-size: 0;
+}
+
+.liquid-reader.continuous-liquid-flow .liquid-line-break {
+  display: none;
+}
+
+.liquid-reader.preserve-original-lines {
+  /* Sentrer den originale satsbredden pent på siden når det er ekstra plass til overs */
+  padding-inline: max(
+    clamp(1rem, 4vw, 3rem),
+    calc((100% - var(--natural-column-width, 48rem)) / 2)
+  );
+}
+
+.pill-group-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  margin-right: 0.25rem;
+}
+
+.word-token {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.25rem;
+  padding: 1px;
+  cursor: pointer;
+  outline: 2px solid transparent;
+}
+
+.word-token:hover,
+.word-token:focus-visible,
+.word-token.active-word {
+  outline-color: var(--accent-warm);
+  z-index: 2;
+}
+
+.word-token canvas {
+  display: block;
+  border-radius: 2px;
+}
+
+.empty-state-msg {
+  padding: 2rem;
+  text-align: center;
+  color: var(--text-muted);
+  inline-size: 100%;
+}
+
+/* ==========================================================================
+   Aa-menyen: hovedkontroller, fargevalg og «Avansert»
+   ========================================================================== */
+.aa-main-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.85rem 1.25rem;
+  padding: 0.85rem 1rem 1rem;
+}
+
+.slider-end-label {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.slider-label-text {
+  display: block;
+  margin-block-end: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.palette-buttons {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.palette-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.4rem 0.25rem;
+  font-size: 0.78rem;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.palette-btn.active {
+  border-color: var(--brand-color);
+  box-shadow: 0 0 0 1px var(--brand-color);
+}
+
+.palette-swatch {
+  inline-size: 1.6rem;
+  block-size: 1.1rem;
+  border-radius: 0.3rem;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 0.7rem/1 Georgia, serif;
+}
+
+.palette-swatch::after {
+  content: "Aa";
+}
+
+.palette-swatch-paper { background: #efe6d2; color: #14161c; }
+.palette-swatch-white { background: #ffffff; color: #111111; }
+.palette-swatch-sepia { background: #f1e2c4; color: #4a2f17; }
+.palette-swatch-night { background: #14161a; color: #ece7da; }
+
+.aa-advanced-details {
+  border-top: 1px solid rgba(128, 128, 128, 0.18);
+}
+
+.aa-advanced-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.aa-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.aa-advanced-details[open] > .aa-advanced-summary .disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+.aa-advanced-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.aa-advanced-slider {
+  padding: 0 1rem 0.85rem;
+}

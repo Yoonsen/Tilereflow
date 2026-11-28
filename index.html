@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="text-scale" content="scale" />
+  <title>Tilereflow — Bibliotek &amp; Leseflate uten OCR</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="apple-touch-icon" href="favicon.svg" />
+  <link rel="stylesheet" href="styles.css?v=24" />
+</head>
+<body data-app-screen="library">
+  <!-- Hvitbalanse for originalutklipp (stigningene settes fra app.js ut fra målt papirfarge) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <filter id="orig-paper-balance" color-interpolation-filters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="linear" slope="1.15" />
+        <feFuncG type="linear" slope="1.2" />
+        <feFuncB type="linear" slope="1.3" />
+      </feComponentTransfer>
+    </filter>
+  </svg>
+  <!-- OPPDATERINGSVARSEL (varsler når ny versjon er rullet ut på GitHub Pages) -->
+  <div id="update-banner" class="update-banner" role="status" aria-live="polite" hidden>
+    <div class="update-banner-text">
+      <span class="update-dot" aria-hidden="true"></span>
+      <strong id="update-banner-title">Ny versjon tilgjengelig!</strong>
+      <span id="update-banner-summary">En oppdatering av Tilereflow er klar.</span>
+    </div>
+    <div class="update-banner-actions">
+      <button type="button" id="update-reload-btn" class="primary-btn">Oppdater nå ↻</button>
+      <button type="button" id="update-dismiss-btn" class="mini-btn" aria-label="Lukk varsel">Senere</button>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       DEL 1: BIBLIOTEK & KILDEVELGER (Velg bok, søk i NB.no, last opp bilde)
+       ======================================================================== -->
+  <div id="library-view" class="library-view">
+    <header class="library-header">
+      <div class="brand-group">
+        <div class="brand-badge" aria-hidden="true">
+          <img src="favicon.svg" alt="" width="42" height="42" />
+        </div>
+        <div>
+          <div class="title-with-version">
+            <h1 id="app-title">Tilereflow</h1>
+            <span id="app-version-badge" class="version-pill" title="Installert versjon">v1.7.3</span>
+          </div>
+          <p class="subtitle" id="app-subtitle">Universell leseflyt på pikselnivå — helt uten OCR</p>
+        </div>
+      </div>
+
+      <button type="button" id="resume-reading-btn" class="primary-btn resume-btn">
+        📖 Fortsett å lese: <span id="resume-book-title">Sult (1890)</span> →
+      </button>
+    </header>
+
+    <main class="library-main">
+      <!-- HURTIGKORT: KAMERA / SKJERMBILDE OG IIIF-LENKE -->
+      <section class="library-quick-actions" aria-label="Egne bilder og IIIF-lenker">
+        <div class="action-card upload-card">
+          <div class="action-card-info">
+            <h2>📷 Les eget bilde eller skjermbilde</h2>
+            <p>Ta bilde av en bokside/avis på mobilen, velg fra kamerarull, eller lim inn med <kbd>Ctrl+V</kbd> / <kbd>⌘V</kbd>.</p>
+          </div>
+          <label class="file-upload-btn" for="file-input">
+            <span aria-hidden="true">📁</span>
+            <span>Velg bilde / Kamera</span>
+            <input type="file" id="file-input" accept="image/*" />
+          </label>
+        </div>
+
+        <div class="action-card urn-card">
+          <h2>🔗 Åpne via NB.no-lenke, URN eller IIIF-manifest</h2>
+          <form id="iiif-form" class="iiif-form">
+            <div class="iiif-input-row">
+              <input
+                type="text"
+                id="iiif-url-input"
+                value="https://urn.nb.no/URN:NBN:no-nb_digibok_2015051929001"
+                placeholder="https://urn.nb.no/URN:NBN:no-nb_... eller IIIF-URL"
+                aria-label="NB.no-lenke, URN eller IIIF-URL"
+                required
+              />
+              <button type="submit" class="primary-btn">Åpne i leser</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- SØK DIREKTE I NASJONALBIBLIOTEKETS ÅPNE IIIF-BØKER -->
+      <section class="library-section" id="nb-search-section" aria-labelledby="nb-search-heading">
+        <div class="section-header-row">
+          <div>
+            <h2 id="nb-search-heading">🔎 Søk i Nasjonalbiblioteket (Fritt tilgjengelige bøker)</h2>
+            <p class="panel-hint">Søker direkte i NB.no etter Public Domain-bøker som kan strømmes via IIIF.</p>
+          </div>
+          <form id="nb-search-form" class="nb-search-form">
+            <input
+              type="search"
+              id="nb-search-input"
+              placeholder="Søk på forfatter eller tittel (f.eks. Hamsun, Ibsen, eventyr)..."
+              aria-label="Søk i Nasjonalbiblioteket"
+            />
+            <button type="submit" class="primary-btn">Søk</button>
+          </form>
+        </div>
+
+        <div id="nb-search-results" class="book-grid" hidden aria-live="polite"></div>
+      </section>
+
+      <!-- BOKHYLLER: bygges fra config.js (window.PIXEL_REFLOW_CONFIG.shelves) -->
+      <div id="library-shelves"></div>
+
+      <section class="library-section" hidden>
+        <!-- Skjult select for bakoverkompatibilitet -->
+        <select id="preset-select" hidden>
+          <option value="nb-hamsun-sult">Sult</option>
+          <option value="synthetic-gothic">Fraktur</option>
+          <option value="synthetic-mobile">Mobil</option>
+          <option value="synthetic-twocol">Tospalter</option>
+        </select>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================================================================
+       DEL 2: DEDIKERT BOKLESER (100% skjermflate + tidsstyrte piller ved trykk)
+       ======================================================================== -->
+  <div id="reader-view" class="reader-view">
+    <!-- FLYTENDE TOPP-PILLE (Slank og mobilvennlig: kun ← Bibliotek og Aa Utseende!) -->
+    <div id="hud-top-pills" class="hud-top-pills" role="toolbar" aria-label="Hurtigvalg for bokleser">
+      <button type="button" id="back-to-library-btn" class="hud-pill-btn">
+        ← Bibliotek
+      </button>
+
+      <button type="button" id="open-aa-sheet-btn" class="hud-pill-btn hud-aa-btn" aria-expanded="false" title="Juster tekststørrelse, farger, strek og utsnitt">
+        Aa Utseende
+      </button>
+    </div>
+
+    <!-- FLYTENDE BUNN-PILLE (Sideblading i bok, vises sammen med topp-pillene) -->
+    <div id="hud-bottom-pills" class="hud-bottom-pills" role="toolbar" aria-label="Sideblading">
+      <button type="button" id="prev-page-btn" class="hud-pill-btn">← Forrige</button>
+      <div class="hud-page-select-wrap">
+        <select id="page-select" aria-label="Velg side i boken"></select>
+      </div>
+      <button type="button" id="next-page-btn" class="hud-pill-btn">Neste →</button>
+    </div>
+
+    <!-- SKUFF / POPOVER FOR "Aa Utseende": størrelse, original ↔ renset, farger, strek, kant, linjeavstand; resten under «Avansert» -->
+    <aside id="aa-settings-sheet" class="aa-settings-sheet" hidden aria-label="Utseende og skriftinnstillinger">
+      <div class="sheet-header">
+        <div class="sheet-title-group">
+          <strong>Aa Utseende &amp; Tekst</strong>
+          <span id="zen-page-indicator" class="hud-book-title" hidden></span>
+          <span id="cache-status-pill" class="cache-status-pill" title="Neste side forhåndslastes i minnet">⚡ Klar</span>
+        </div>
+        <div class="sheet-actions-group">
+          <button type="button" id="open-crop-modal-btn" class="secondary-btn" aria-pressed="false" title="Juster utsnitt eller rett opp skjev skanning">
+            ✂️ Utsnitt &amp; Skjevhet
+          </button>
+          <button type="button" id="close-aa-sheet-btn" class="primary-btn">Ferdig ✓</button>
+        </div>
+      </div>
+
+      <div class="aa-main-controls" role="region" aria-label="Utseende">
+        <div class="slider-group">
+          <div class="slider-label-row">
+            <label for="scale-slider">Tekststørrelse</label>
+            <output id="scale-output" for="scale-slider">65%</output>
+          </div>
+          <input type="range" id="scale-slider" min="35" max="350" step="5" value="65" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label-row">
+            <label for="clean-mix-slider">Boksiden</label>
+            <span class="slider-end-label">Renset tekst</span>
+          </div>
+          <input type="range" id="clean-mix-slider" min="0" max="100" step="5" value="100"
+            aria-valuetext="Renset tekst" title="Fra originalt utklipp av boksiden til renset, vektorisert tekst" />
+        </div>
+
+        <div class="palette-group" role="group" aria-label="Farger">
+          <span class="slider-label-text">Farger</span>
+          <div class="palette-buttons">
+            <button type="button" class="palette-btn active" data-palette="paper" aria-pressed="true">
+              <span class="palette-swatch palette-swatch-paper" aria-hidden="true"></span>Papir
+            </button>
+            <button type="button" class="palette-btn" data-palette="white" aria-pressed="false">
+              <span class="palette-swatch palette-swatch-white" aria-hidden="true"></span>Hvit
+            </button>
+            <button type="button" class="palette-btn" data-palette="sepia" aria-pressed="false">
+              <span class="palette-swatch palette-swatch-sepia" aria-hidden="true"></span>Sepia
+            </button>
+            <button type="button" class="palette-btn" data-palette="night" aria-pressed="false">
+              <span class="palette-swatch palette-swatch-night" aria-hidden="true"></span>Natt
+            </button>
+          </div>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label-row">
+            <label for="stroke-weight-slider">Strektykkelse</label>
+            <output id="stroke-weight-output" for="stroke-weight-slider">+9</output>
+          </div>
+          <input type="range" id="stroke-weight-slider" min="-15" max="18" step="3" value="9" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label-row">
+            <label for="edge-softness-slider">Kant: skarp</label>
+            <span class="slider-end-label">myk</span>
+          </div>
+          <input type="range" id="edge-softness-slider" min="0" max="100" step="5" value="0" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-label-row">
+            <label for="line-gap-slider">Linjeavstand</label>
+            <output id="line-gap-output" for="line-gap-slider">1.35×</output>
+          </div>
+          <input type="range" id="line-gap-slider" min="1.0" max="2.4" step="0.05" value="1.35" />
+        </div>
+      </div>
+
+      <details class="aa-advanced-details" id="aa-advanced-details">
+        <summary class="aa-advanced-summary">
+          <span class="disclosure-chevron" aria-hidden="true">▸</span>
+          <strong>Avansert</strong>
+          <span class="aa-advanced-hint">Linjebryting, ordskille, tracing</span>
+        </summary>
+
+        <div class="theme-pills flow-mode-pills" role="group" aria-label="Linjebryting og bredde">
+          <span class="pill-group-label">Linjebryting:</span>
+          <button type="button" class="pill-btn active" data-flow-mode="auto" aria-pressed="true" title="Beholder originalens linjelengde når det er god plass på skjermen, og går automatisk over i fri flyt når du forstørrer eller bruker liten skjerm">
+            Auto
+          </button>
+          <button type="button" class="pill-btn" data-flow-mode="liquid" aria-pressed="false" title="Fyller hele leseflatens bredde kontinuerlig ved å trekke opp ord fra neste linje">
+            Full flyt
+          </button>
+          <button type="button" class="pill-btn" data-flow-mode="lines" aria-pressed="false" title="Tvinger hvert linjeskift fra originalboken til alltid å starte på ny linje">
+            Låste originallinjer
+          </button>
+        </div>
+
+        <div class="slider-group aa-advanced-slider">
+          <div class="slider-label-row">
+            <label for="space-slider">Ordskille-følsomhet</label>
+            <output id="space-output" for="space-slider">1.00×</output>
+          </div>
+          <input type="range" id="space-slider" min="0.45" max="2.20" step="0.05" value="1.00" />
+        </div>
+
+      <!-- SAMMENLEGGBAR LAB-FLIS INNE I Aa-SKUFFEN -->
+      <details class="trace-lab-details" id="trace-lab-details">
+        <summary class="trace-lab-summary">
+          <div class="trace-title-group">
+            <span class="disclosure-chevron" aria-hidden="true">▸</span>
+            <span class="debug-badge">LAB</span>
+            <strong>Vektor-tracing &amp; 3-delt ord-lupe</strong>
+          </div>
+          <div class="summary-meta-pills">
+            <span id="active-algo-pill" class="summary-chip">Vektor-kontur • 3 steg • 0.0 px blur • +9 fylde</span>
+            <span id="trace-perf-pill" class="perf-pill" aria-live="polite">0 ms</span>
+          </div>
+        </summary>
+
+        <div class="trace-debug-bar">
+          <div class="trace-mode-buttons" role="group" aria-label="Tracing-algoritme">
+            <button type="button" class="debug-btn" data-trace-mode="raw" aria-pressed="false">
+              1. Rå piksler (1×)
+            </button>
+            <button type="button" class="debug-btn" data-trace-mode="superres" aria-pressed="false">
+              2. Super-Res (3×)
+            </button>
+            <button type="button" class="debug-btn active" data-trace-mode="vector" aria-pressed="true">
+              3. Vektor-kontur
+            </button>
+            <button type="button" class="debug-btn" data-trace-mode="wireframe" aria-pressed="false">
+              4. Trådramme
+            </button>
+          </div>
+
+          <div class="trace-debug-Controls">
+            <div class="mini-control">
+              <label for="smooth-iter-slider">Glatting:</label>
+              <input type="range" id="smooth-iter-slider" min="0" max="3" step="1" value="3" />
+              <output id="smooth-iter-output" for="smooth-iter-slider">3 steg</output>
+            </div>
+
+            <div class="mini-control">
+              <label for="preblur-slider">Pre-blur:</label>
+              <input type="range" id="preblur-slider" min="0" max="2" step="0.5" value="0" />
+              <output id="preblur-output" for="preblur-slider">0.0 px</output>
+            </div>
+
+            <div class="mini-control">
+              <label for="contrast-slider">Terskel:</label>
+              <input type="range" id="contrast-slider" min="-45" max="45" step="3" value="0" />
+              <output id="contrast-output" for="contrast-slider">0</output>
+            </div>
+
+            <label class="checkbox-label" for="adaptive-shadow-toggle" title="Bruker 2D Integral Image (41x41 vindu) for å fjerne mørke skygger ved bokrygg og ujevn belysning">
+              <input type="checkbox" id="adaptive-shadow-toggle" checked />
+              <span>Lokal skyggefjerning (Bokrygg)</span>
+            </label>
+
+            <label class="checkbox-label" for="merge-hyphens-toggle" title="Gjenkjenner bindestreker ved linjeslutt geometrisk og limer sammen orddeling (f.eks. bok- + bad -> bokbad) i fri flyt">
+              <input type="checkbox" id="merge-hyphens-toggle" checked />
+              <span>Lim sammen orddeling (bok- + bad)</span>
+            </label>
+
+            <label class="checkbox-label" for="dejagg-baseline-toggle" title="Beregner lokal grunnlinjekurve y(x) og helning dy/dx langs hver linje slik at siste ord på linje N og første ord på linje N+1 møtes snorrett uten høydehopp">
+              <input type="checkbox" id="dejagg-baseline-toggle" checked />
+              <span>Lokal grunnlinje &amp; helning (De-jagg)</span>
+            </label>
+
+            <label class="checkbox-label" for="toggle-loupe">
+              <input type="checkbox" id="toggle-loupe" checked />
+              <span>Vis ord-lupe</span>
+            </label>
+          </div>
+
+          <div id="word-loupe-panel" class="word-loupe-panel" hidden>
+            <div class="loupe-card">
+              <span class="loupe-label">Original 1×</span>
+              <canvas id="loupe-raw-canvas"></canvas>
+            </div>
+            <div class="loupe-card">
+              <span class="loupe-label" id="loupe-traced-title">Vektor-fyll</span>
+              <canvas id="loupe-traced-canvas"></canvas>
+            </div>
+            <div class="loupe-card">
+              <span class="loupe-label">Marching Squares</span>
+              <canvas id="loupe-wire-canvas"></canvas>
+            </div>
+          </div>
+        </div>
+      </details>
+      </details>
+    </aside>
+
+    <!-- OVERLAY / MODAL FOR "✂️ Utsnitt & Skjevhet" (Originalbilde med 8 dra-håndtak og Auto-retting) -->
+    <aside id="crop-inspector-sheet" class="crop-inspector-sheet" hidden aria-label="Originalbilde, utsnitt og skjevhetsretting">
+      <div class="panel source-panel">
+        <div class="panel-header">
+          <div>
+            <h2>✂️ Originalbilde, Utsnitt &amp; Skjevhetsretting</h2>
+            <p class="panel-hint">Dra i de blå kantene/hjørnene for å justere utsnittet, eller bruk Rett opp (Auto) på skjeve sider.</p>
+          </div>
+          <div class="panel-actions toolbar">
+            <div class="deskew-pill">
+              <label for="deskew-slider">Rett opp:</label>
+              <input type="range" id="deskew-slider" min="-7" max="7" step="0.25" value="0" />
+              <output id="deskew-output" for="deskew-slider">0.0°</output>
+              <button type="button" id="auto-deskew-btn" class="mini-btn">Auto</button>
+            </div>
+            <label class="checkbox-label" for="show-boxes-toggle">
+              <input type="checkbox" id="show-boxes-toggle" checked />
+              <span>Vis ord</span>
+            </label>
+            <button type="button" id="auto-crop-btn" class="secondary-btn" title="Finn tekstsatsen automatisk og fjern svarte skannekanter / marger">
+              ✨ Auto-beskjær
+            </button>
+            <button type="button" id="reset-crop-btn" class="secondary-btn" disabled>
+              Hele siden
+            </button>
+            <button type="button" id="close-crop-modal-btn" class="primary-btn">
+              ✓ Ferdig — Tilbake til boken
+            </button>
+          </div>
+        </div>
+
+        <div class="canvas-stage" id="canvas-stage">
+          <div class="canvas-wrapper" id="canvas-wrapper">
+            <canvas id="source-canvas" aria-label="Kildebilde med detekterte tekstlinjer og ord"></canvas>
+            <canvas id="overlay-canvas" aria-hidden="true"></canvas>
+          </div>
+        </div>
+
+        <footer class="panel-footer">
+          <div class="stats-bar" id="stats-bar" aria-live="polite">
+            Laster bilde...
+          </div>
+        </footer>
+      </div>
+    </aside>
+
+    <!-- SELVE BOKSIDEN (100% av leseflaten!) -->
+    <main class="reader-stage" id="workspace-grid">
+      <div
+        id="liquid-reader"
+        class="liquid-reader palette-paper"
+        tabindex="0"
+        role="region"
+        aria-label="Flytende piksel-tekst"
+      ></div>
+
+      <!-- Diskret Kindle-statuslinje helt nederst på boksiden -->
+      <footer class="book-micro-statusbar">
+        <span id="book-title-label">Sult — Knut Hamsun (1890)</span>
+        <span id="book-progress-label">Trykk på siden for meny • Sveip for å bla</span>
+        <span id="book-access-label" hidden></span>
+      </footer>
+    </main>
+
+    <!-- Skjulte kompatibilitets-IDer -->
+    <div id="iiif-book-bar" hidden></div>
+    <button type="button" id="toggle-iiif-btn" hidden></button>
+    <div id="iiif-drawer" hidden></div>
+    <button type="button" id="zen-toggle-btn" hidden></button>
+    <div id="zen-floating-bar" hidden></div>
+    <button type="button" id="zen-restore-btn" hidden></button>
+    <button type="button" id="zen-prev-btn" hidden></button>
+    <button type="button" id="zen-next-btn" hidden></button>
+    <button type="button" id="zen-split-btn" hidden></button>
+  </div>
+
+  <script src="config.js?v=24" defer></script>
+  <script src="app.js?v=24" defer></script>
+</body>
+</html>

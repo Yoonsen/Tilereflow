@@ -1,0 +1,62 @@
+# Tilereflow
+
+**Script-agnostic, OCR-free reflow of digitised page images in the browser.**
+
+Digitised books, newspapers and manuscripts are mostly published as page images, for example through IIIF.
+On a phone that means pinching and scrolling sideways line by line, and for readers with low vision it often
+means not reading at all. Tilereflow cuts every word out of the page image as a tile and lets the browser's
+own layout engine (HTML/CSS flexbox) wrap the tiles to any screen width and magnification. No characters are
+recognised, so nothing can be mistranscribed: the reader always sees the original glyphs – blackletter, worn
+type, historical orthography or handwriting.
+
+*Norsk:* Tilereflow gjør skannede sider lesbare på mobil og for svaksynte ved å klippe ut hvert ord som en
+bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergrensesnittet er på norsk.
+
+**Live demo:** https://yoonsen.github.io/Tilereflow/
+
+## Features
+
+- **Runs entirely in the browser.** Static HTML, CSS and JavaScript; no build step, no server, no
+  dependencies.
+- **IIIF from any provider** (Presentation API 2 and 3, Image API 1–3) that allows cross-origin requests, plus
+  direct access to the public-domain books of the National Library of Norway (search included).
+- **Layout analysis without OCR:** text blocks (columns, the two pages of an opening, full-width headlines)
+  by a first level of XY-cut; lines, baselines and word gaps from projection profiles; a line-pitch fallback
+  for handwriting.
+- **Readable reflow:** words are levelled against a locally fitted baseline, end-of-line hyphens are detected
+  geometrically (including double blackletter hyphens) and stitched across line breaks, and no word tile is
+  ever wider than the screen (WCAG 1.4.10 Reflow at 320 px).
+- **One slider from the page to clean text:** from the original word images to vectorised, recoloured text
+  (marching squares + Chaikin smoothing) that stays sharp at 300–400 %. Colour presets (paper, white, sepia,
+  night), stroke weight and edge sharpness.
+- **Your own images:** upload or paste a photo or screenshot of a page.
+
+## Adapt it to your collection
+
+Everything a local variant usually changes – name, start item, default appearance and the shelves of books
+and manuscripts with their sources – lives in [`config.js`](config.js). A shelf item can point to an NB URN,
+any IIIF manifest, a single image or a built-in sample page.
+
+The repository is written to be adapted by your own AI coding agent: [`AGENTS.md`](AGENTS.md) describes the
+architecture, test pages, release routine and a hand-over protocol, and `dev/debug-console.js` lets an agent
+measure its own changes in the browser console.
+
+## Run locally
+
+```bash
+python3 -m http.server 8123
+```
+
+Then open `http://127.0.0.1:8123/`.
+
+## Background
+
+Tilereflow combines well-established document-image techniques – adaptive thresholding with integral images
+(Bradley & Roth 2007), Otsu thresholding (1979), projection profiles and XY-cut (Nagy & Seth 1984), marching
+squares (after Lorensen & Cline 1987) and Chaikin smoothing (1974) – with the browser's layout engine, in the
+spirit of word-image reflow as in "Paper to PDA" (Breuel et al. 2002).
+
+## Licence
+
+Released under the [MIT licence](LICENSE). Page images are loaded from the providers' own servers and remain
+subject to their terms; the example manuscript in `config.js` is from Wellcome Collection (Public Domain Mark).
