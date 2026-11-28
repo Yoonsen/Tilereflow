@@ -92,6 +92,8 @@ I stedet for tradisjonell panorering/zooming segmenterer appen tekstlinjer og en
   - Tett påfølgende viste bånd (brøk, formel over flere linjer) slås sammen til ett høyt bånd. Høye linjer (sammenslått formel, eller ≤ 4 ord med bånd > 1,6 × linjehøyde) får utklipp som dekker hele båndet i stedet for fast høyde rundt grunnlinjen.
   - P06: sammendrag og referanser flyter som hele avsnitt; s. 1: 47 → 21 avsnittsstarter, s. 4: 23 → 11. NB-sider uendret (én bok, …608001 s. 60, fikk to midtstilte linjer slått sammen).
 
+- [x] **v1.13.0 – Ryddigere forside og farger:** tre kompakte felt (søk i nettbiblioteket, lim inn lenke, egen fil), hyllene delt i Bøker / Håndskrift / Testsider med kortere tekster, to bokkort i bredden på mobil. Blekkblå `--brand` (#284a7e / #9dbbe8 i mørk modus) i stedet for Tailwind-blå, også i ikonet og Aa-pillen; grønn `.done-btn` for «Ferdig» i Aa-menyen og utsnittsvinduet. Lenkefeltet fylles ikke lenger med adressen til siden som er åpen.
+
 ### 🚧 Pågår
 _(Ingenting akkurat nå. Skriv mål, hva som er prøvd, testsider og neste steg her når du starter på noe.)_
 

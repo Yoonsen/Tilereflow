@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.12.2";
+  const APP_VERSION = "1.13.0";
   const APP_RELEASE_SUMMARY =
-    "Sammendrag med innrykk på begge sider og referanser med hengende innrykk flyter nå som hele avsnitt i stedet for linje for linje. Brøker og formler over flere linjer holdes samlet, og høye formler og overskrifter klippes ikke lenger.";
+    "Ryddigere forside: søk i nettbiblioteket, lim inn lenke eller velg egen fil (PDF, PNG, JPG), og bokhyllene delt i bøker, håndskrift og testsider. Roligere blekkblå farge, og en grønn Ferdig-knapp som viser hvordan Aa-menyen lukkes.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -1081,7 +1081,6 @@
     }
 
     const imageUrl = getIiifPageImageUrl(page);
-    iiifUrlInput.value = imageUrl;
     loadExternalImageUrl(imageUrl, false, () => {
       prefetchAdjacentPages();
     });
@@ -4553,7 +4552,6 @@
   presetSelect.addEventListener("change", () => {
     const val = presetSelect.value;
     if (val === "nb-hamsun-sult") {
-      iiifUrlInput.value = `https://urn.nb.no/${HAMSUN_SULT_URN}`;
       handleIiifInput(HAMSUN_SULT_URN, HAMSUN_SULT_DEFAULT_PAGE_INDEX);
     } else {
       generateSyntheticScan(val);
@@ -4961,7 +4959,6 @@
 
         openReaderScreen();
         if (urn) {
-          iiifUrlInput.value = `https://urn.nb.no/${urn}`;
           handleIiifInput(urn, pageIdx);
         } else if (synthetic) {
           renderIiifBookNavigator();
@@ -4983,16 +4980,12 @@
     const startPage = typeof item.startPage === "number" ? item.startPage : null;
     if (showReader) openReaderScreen();
     if (src.nbUrn) {
-      iiifUrlInput.value = `https://urn.nb.no/${src.nbUrn}`;
       handleIiifInput(src.nbUrn, startPage);
     } else if (src.manifest) {
-      iiifUrlInput.value = src.manifest;
       loadIiifManifestUrl(src.manifest, startPage);
     } else if (src.pdf) {
-      iiifUrlInput.value = src.pdf;
       openPdfDocument({ url: src.pdf }, item.title || "PDF-dokument", startPage);
     } else if (src.image) {
-      iiifUrlInput.value = src.image;
       state.iiifBook = null;
       renderIiifBookNavigator();
       loadExternalImageUrl(src.image, false);
@@ -5110,7 +5103,13 @@
       if (!q) return;
 
       nbSearchResults.removeAttribute("hidden");
-      nbSearchResults.innerHTML = `<p class="panel-hint">Søker i Nasjonalbiblioteket etter «${q}»...</p>`;
+      const showSearchMessage = (text) => {
+        const p = document.createElement("p");
+        p.className = "panel-hint";
+        p.textContent = text;
+        nbSearchResults.replaceChildren(p);
+      };
+      showSearchMessage(`Søker etter «${q}» …`);
 
       try {
         const url = `https://api.nb.no/catalog/v1/items?q=${encodeURIComponent(
@@ -5124,7 +5123,7 @@
         );
 
         if (items.length === 0) {
-          nbSearchResults.innerHTML = `<p class="panel-hint">Ingen fritt tilgjengelige bøker eller Bokhylla-bøker funnet for «${q}».</p>`;
+          showSearchMessage(`Fant ingen frie bøker eller Bokhylla-bøker for «${q}».`);
           return;
         }
 
@@ -5178,7 +5177,7 @@
 
         bindBookCards(nbSearchResults);
       } catch (err) {
-        nbSearchResults.innerHTML = `<p class="panel-hint">Feil ved søk mot NB.no: ${err.message}</p>`;
+        showSearchMessage(`Feil ved søk mot NB.no: ${err.message}`);
       }
     });
   }

@@ -8,7 +8,7 @@
   <title>Tilereflow — Bibliotek &amp; Leseflate uten OCR</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=28" />
+  <link rel="stylesheet" href="styles.css?v=29" />
 </head>
 <body data-app-screen="library">
   <!-- Hvitbalanse for originalutklipp (stigningene settes fra app.js ut fra målt papirfarge) -->
@@ -48,7 +48,7 @@
             <h1 id="app-title">Tilereflow</h1>
             <span id="app-version-badge" class="version-pill" title="Installert versjon">v1.7.3</span>
           </div>
-          <p class="subtitle" id="app-subtitle">Universell leseflyt på pikselnivå — helt uten OCR</p>
+          <p class="subtitle" id="app-subtitle">Skannede sider som flytende tekst – uten OCR</p>
         </div>
       </div>
 
@@ -58,58 +58,37 @@
     </header>
 
     <main class="library-main">
-      <!-- HURTIGKORT: KAMERA / SKJERMBILDE OG IIIF-LENKE -->
-      <section class="library-quick-actions" aria-label="Egne bilder og IIIF-lenker">
-        <div class="action-card upload-card">
-          <div class="action-card-info">
-            <h2>📷 Les eget bilde, skjermbilde eller PDF</h2>
-            <p>Ta bilde av en bokside/avis på mobilen, velg et bilde eller en PDF (også med to spalter), eller lim inn et skjermbilde med <kbd>Ctrl+V</kbd> / <kbd>⌘V</kbd>.</p>
-          </div>
-          <label class="file-upload-btn" for="file-input">
-            <span aria-hidden="true">📁</span>
-            <span>Velg bilde, PDF / Kamera</span>
-            <input type="file" id="file-input" accept="image/*,application/pdf,.pdf" />
-          </label>
-        </div>
-
-        <div class="action-card urn-card">
-          <h2>🔗 Åpne via NB.no-lenke, URN, IIIF-manifest eller PDF-lenke</h2>
-          <form id="iiif-form" class="iiif-form">
-            <div class="iiif-input-row">
-              <input
-                type="text"
-                id="iiif-url-input"
-                value="https://urn.nb.no/URN:NBN:no-nb_digibok_2015051929001"
-                placeholder="https://urn.nb.no/URN:NBN:no-nb_..., IIIF-URL eller lenke til PDF"
-                aria-label="NB.no-lenke, URN eller IIIF-URL"
-                required
-              />
-              <button type="submit" class="primary-btn">Åpne i leser</button>
-            </div>
-          </form>
-        </div>
-      </section>
-
-      <!-- SØK DIREKTE I NASJONALBIBLIOTEKETS ÅPNE IIIF-BØKER -->
-      <section class="library-section" id="nb-search-section" aria-labelledby="nb-search-heading">
-        <div class="section-header-row">
-          <div>
-            <h2 id="nb-search-heading">🔎 Søk i Nasjonalbiblioteket (fritt tilgjengelige bøker og Bokhylla)</h2>
-            <p class="panel-hint">Søker i NB.no etter bøker som kan leses via IIIF: fritt tilgjengelige bøker, og Bokhylla-bøker som kan leses fra norske IP-adresser.</p>
-          </div>
-          <form id="nb-search-form" class="nb-search-form">
-            <input
-              type="search"
-              id="nb-search-input"
-              placeholder="Søk på forfatter eller tittel (f.eks. Hamsun, Ibsen, eventyr)..."
-              aria-label="Søk i Nasjonalbiblioteket"
-            />
+      <!-- ÅPNE: søk i nettbiblioteket, lim inn lenke, egen fil -->
+      <section class="open-grid" aria-label="Åpne en tekst">
+        <div class="open-tile" id="nb-search-section">
+          <h2 id="nb-search-heading"><span aria-hidden="true">🔎</span> Søk i nettbiblioteket</h2>
+          <form id="nb-search-form" class="open-form">
+            <input type="search" id="nb-search-input" placeholder="Forfatter eller tittel" aria-labelledby="nb-search-heading" />
             <button type="submit" class="primary-btn">Søk</button>
           </form>
+          <p class="open-hint">Frie bøker og Bokhylla fra NB.no</p>
         </div>
 
-        <div id="nb-search-results" class="book-grid" hidden aria-live="polite"></div>
+        <div class="open-tile">
+          <h2 id="iiif-heading"><span aria-hidden="true">🔗</span> Lim inn lenke</h2>
+          <form id="iiif-form" class="open-form">
+            <input type="text" id="iiif-url-input" placeholder="https://…" aria-labelledby="iiif-heading" required />
+            <button type="submit" class="primary-btn">Åpne</button>
+          </form>
+          <p class="open-hint">NB.no, IIIF-manifest eller PDF</p>
+        </div>
+
+        <div class="open-tile">
+          <h2><span aria-hidden="true">📄</span> Egen fil</h2>
+          <label class="file-upload-btn" for="file-input">
+            <span>Velg fil eller ta bilde</span>
+            <input type="file" id="file-input" accept="image/*,application/pdf,.pdf" />
+          </label>
+          <p class="open-hint">PDF, PNG, JPG · eller lim inn med <kbd>⌘V</kbd></p>
+        </div>
       </section>
+
+      <div id="nb-search-results" class="book-grid search-results" hidden aria-live="polite"></div>
 
       <!-- BOKHYLLER: bygges fra config.js (window.PIXEL_REFLOW_CONFIG.shelves) -->
       <div id="library-shelves"></div>
@@ -162,7 +141,7 @@
           <button type="button" id="open-crop-modal-btn" class="secondary-btn" aria-pressed="false" title="Juster utsnitt eller rett opp skjev skanning">
             ✂️ Utsnitt &amp; Skjevhet
           </button>
-          <button type="button" id="close-aa-sheet-btn" class="primary-btn">Ferdig ✓</button>
+          <button type="button" id="close-aa-sheet-btn" class="done-btn">Ferdig ✓</button>
         </div>
       </div>
 
@@ -369,7 +348,7 @@
             <button type="button" id="reset-crop-btn" class="secondary-btn" disabled>
               Hele siden
             </button>
-            <button type="button" id="close-crop-modal-btn" class="primary-btn">
+            <button type="button" id="close-crop-modal-btn" class="done-btn">
               ✓ Ferdig — Tilbake til boken
             </button>
           </div>
@@ -420,7 +399,7 @@
     <button type="button" id="zen-split-btn" hidden></button>
   </div>
 
-  <script src="config.js?v=28" defer></script>
-  <script src="app.js?v=28" defer></script>
+  <script src="config.js?v=29" defer></script>
+  <script src="app.js?v=29" defer></script>
 </body>
 </html>

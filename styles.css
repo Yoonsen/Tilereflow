@@ -23,11 +23,18 @@
   --border-light: #d6cfc2;
   --border-dark: #323742;
 
-  --brand-light: #1d4ed8;
-  --brand-dark: #60a5fa;
+  /* Blekkblå som passer med papirfargen (kontrast mot hvitt ca. 9:1) */
+  --brand-light: #284a7e;
+  --brand-dark: #9dbbe8;
 
   --brand-contrast-light: #ffffff;
   --brand-contrast-dark: #0f172a;
+
+  /* Grønn for «Ferdig»: viser hvordan dialogen avsluttes */
+  --done-light: #1f7a4a;
+  --done-dark: #5cc48b;
+  --done-contrast-light: #ffffff;
+  --done-contrast-dark: #0b1a12;
 
   --accent-warm-light: #b45309;
   --accent-warm-dark: #fbbf24;
@@ -41,6 +48,8 @@
   --brand-color: var(--brand-light);
   --brand-contrast: var(--brand-contrast-light);
   --accent-warm: var(--accent-warm-light);
+  --done-color: var(--done-light);
+  --done-contrast: var(--done-contrast-light);
 
   @media (prefers-color-scheme: dark) {
     --bg-page: var(--bg-page-dark);
@@ -52,6 +61,8 @@
     --brand-color: var(--brand-dark);
     --brand-contrast: var(--brand-contrast-dark);
     --accent-warm: var(--accent-warm-dark);
+    --done-color: var(--done-dark);
+    --done-contrast: var(--done-contrast-dark);
   }
 
   @supports (color: light-dark(white, black)) {
@@ -64,6 +75,8 @@
     --brand-color: light-dark(var(--brand-light), var(--brand-dark));
     --brand-contrast: light-dark(var(--brand-contrast-light), var(--brand-contrast-dark));
     --accent-warm: light-dark(var(--accent-warm-light), var(--accent-warm-dark));
+    --done-color: light-dark(var(--done-light), var(--done-dark));
+    --done-contrast: light-dark(var(--done-contrast-light), var(--done-contrast-dark));
   }
 
   color-scheme: light dark;
@@ -283,7 +296,7 @@ body[data-app-screen="reader"] #library-view {
   padding: 0.55rem 1.1rem;
   font-size: 0.92rem;
   border-radius: 999px;
-  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.22);
+  box-shadow: 0 4px 12px rgba(40, 74, 126, 0.22);
 }
 
 .library-main {
@@ -292,32 +305,68 @@ body[data-app-screen="reader"] #library-view {
   gap: 1.25rem;
 }
 
-.library-quick-actions {
+/* Åpne-feltene: søk, lenke, fil */
+.open-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.75rem;
 }
 
-.action-card {
+.open-tile {
   background-color: var(--bg-panel);
   border: 1px solid var(--border-color);
   border-radius: 0.85rem;
-  padding: 1.15rem 1.25rem;
+  padding: 1rem 1.1rem;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 0.85rem;
+  gap: 0.55rem;
 }
 
-.action-card h2 {
-  font-size: 1.02rem;
-  font-weight: 700;
+.open-tile[hidden] {
+  display: none;
 }
 
-.action-card p {
-  font-size: 0.85rem;
+.open-tile h2 {
+  font-size: 1rem;
+  font-weight: 720;
+}
+
+.open-tile h2 span {
+  margin-inline-end: 0.35rem;
+}
+
+.open-form {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.open-tile .open-form input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font: inherit;
+  font-size: 0.92rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+}
+
+.open-tile .file-upload-btn {
+  align-self: stretch;
+  justify-content: center;
+}
+
+.open-hint {
+  font-size: 0.8rem;
   color: var(--text-muted);
-  margin-top: 0.25rem;
+}
+
+.search-results {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 0.85rem;
+  padding: 1rem;
 }
 
 .library-section {
@@ -368,6 +417,17 @@ body[data-app-screen="reader"] #library-view {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
   gap: 0.9rem;
+}
+
+@media (max-width: 30em) {
+  .book-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  .book-cover {
+    block-size: 7.5rem;
+  }
 }
 
 .book-grid[hidden] {
@@ -693,12 +753,13 @@ body[data-app-screen="reader"] #library-view {
 }
 
 .hud-aa-btn {
-  background-color: #2563eb;
-  border-color: transparent;
+  background-color: #3a64a0;
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
-.hud-aa-btn:hover {
-  background-color: #1d4ed8;
+.hud-aa-btn:hover,
+.hud-aa-btn:focus-visible {
+  background-color: #4673b3;
 }
 
 .hud-page-select-wrap select {
@@ -726,6 +787,17 @@ body[data-app-screen="reader"] #library-view {
 .cache-status-pill.is-ready {
   background-color: rgba(22, 163, 74, 0.28);
   color: #86efac;
+}
+
+/* I Aa-skuffen er bakgrunnen lys (eller panelfarget i mørk modus) */
+.aa-settings-sheet .cache-status-pill {
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.aa-settings-sheet .cache-status-pill.is-ready {
+  background-color: color-mix(in srgb, var(--done-color) 14%, transparent);
+  color: var(--done-color);
 }
 
 /* ==========================================================================
@@ -848,6 +920,26 @@ input[type="text"] {
   background-color: var(--brand-color);
   color: var(--brand-contrast);
   border-color: transparent;
+}
+
+/* Lukker en dialog: grønn, så det er tydelig hvordan man avslutter */
+.done-btn {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 720;
+  padding: 0.42rem 1.05rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-color: var(--done-color);
+  color: var(--done-contrast);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(31, 122, 74, 0.28);
+  transition: filter 0.15s ease;
+}
+
+.done-btn:hover,
+.done-btn:focus-visible {
+  filter: brightness(1.08);
 }
 
 .file-upload-btn {

@@ -1,5 +1,5 @@
 {
-  "version": "1.12.2",
-  "updatedAt": "2026-11-28T15:37:00+01:00",
-  "summary": "Sammendrag med innrykk på begge sider og referanser med hengende innrykk flyter nå som hele avsnitt i stedet for linje for linje. Brøker og formler over flere linjer holdes samlet, og høye formler og overskrifter klippes ikke lenger."
+  "version": "1.13.0",
+  "updatedAt": "2026-11-28T16:55:00+01:00",
+  "summary": "Ryddigere forside: søk i nettbiblioteket, lim inn lenke eller velg egen fil (PDF, PNG, JPG), og bokhyllene delt i bøker, håndskrift og testsider. Roligere blekkblå farge, og en grønn Ferdig-knapp som viser hvordan Aa-menyen lukkes."
 }

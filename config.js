@@ -18,7 +18,7 @@
 window.PIXEL_REFLOW_CONFIG = {
   app: {
     title: "Tilereflow",
-    subtitle: "Universell leseflyt på pikselnivå — helt uten OCR",
+    subtitle: "Skannede sider som flytende tekst – uten OCR",
   },
 
   // id-en til hylleelementet som åpnes ved første besøk (null = ingen bok åpnes automatisk)
@@ -39,8 +39,7 @@ window.PIXEL_REFLOW_CONFIG = {
 
   shelves: [
     {
-      title: "Utvalgte bøker & testsider",
-      hint: "Trykk på en bok for å åpne den i fullskjerms leseren.",
+      title: "Bøker",
       items: [
         {
           id: "nb-sult",
@@ -92,48 +91,54 @@ window.PIXEL_REFLOW_CONFIG = {
           startPage: 10,
           cover: "https://www.nb.no/services/image/resolver/URN:NBN:no-nb_digibok_2017112348049_0003/full/0,220/0/native.jpg",
         },
-        {
-          id: "demo-gothic",
-          title: "Christiania Intelligentssedler",
-          author: "1890 Avissats (Innebygd)",
-          tag: "Offline Demo",
-          note: "Testside med papirtekstur",
-          source: { synthetic: "synthetic-gothic" },
-          glyph: "𝔉",
-        },
-        {
-          id: "demo-mobile",
-          title: "Småskrift-skjermbilde / Brev",
-          author: "Mobil-eksempel (Innebygd)",
-          tag: "Offline Demo",
-          note: "Test av tett dokument på liten flate",
-          source: { synthetic: "synthetic-mobile" },
-          glyph: "📱",
-        },
-        {
-          id: "demo-twocol",
-          title: "Norsk Folkeblad (To spalter)",
-          author: "Spaltemarkering (Innebygd)",
-          tag: "Spalte-demo",
-          note: "Automatisk spaltedeteksjon (to spalter)",
-          source: { synthetic: "synthetic-twocol" },
-          glyph: "📰",
-        },
       ],
     },
     {
-      title: "Manuskripter fra andre IIIF-kilder",
-      hint: "Eksempel på materiale fra en annen institusjon (IIIF Presentation 3). Håndskrift flyter mindre jevnt enn trykk.",
+      title: "Håndskrift",
+      hint: "Fra Wellcome Collection via IIIF",
       items: [
         {
           id: "wellcome-receipt-book",
           title: "Receipt Book, 18th century",
           author: "Wellcome Collection",
-          tag: "Manuskript • 1700-t.",
+          tag: "1700-tallet",
           note: "Håndskrevet oppskriftsbok (Public Domain Mark)",
           source: { manifest: "https://iiif.wellcomecollection.org/presentation/v3/b19336378" },
           startPage: 4,
           glyph: "✒",
+        },
+      ],
+    },
+    {
+      title: "Testsider",
+      hint: "Innebygd, virker uten nett",
+      items: [
+        {
+          id: "demo-gothic",
+          title: "Christiania Intelligentssedler",
+          author: "Avissats, 1890",
+          tag: "Demo",
+          note: "Fraktur på papir",
+          source: { synthetic: "synthetic-gothic" },
+          glyph: "𝔉",
+        },
+        {
+          id: "demo-mobile",
+          title: "Brev i småskrift",
+          author: "Skjermbilde",
+          tag: "Demo",
+          note: "Tett tekst på liten flate",
+          source: { synthetic: "synthetic-mobile" },
+          glyph: "📱",
+        },
+        {
+          id: "demo-twocol",
+          title: "Norsk Folkeblad",
+          author: "Avisside",
+          tag: "Demo",
+          note: "To spalter",
+          source: { synthetic: "synthetic-twocol" },
+          glyph: "📰",
         },
       ],
     },
