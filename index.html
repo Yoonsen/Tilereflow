@@ -8,7 +8,7 @@
   <title>Tilereflow — Bibliotek &amp; Leseflate uten OCR</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=25" />
+  <link rel="stylesheet" href="styles.css?v=26" />
 </head>
 <body data-app-screen="library">
   <!-- Hvitbalanse for originalutklipp (stigningene settes fra app.js ut fra målt papirfarge) -->
@@ -62,25 +62,25 @@
       <section class="library-quick-actions" aria-label="Egne bilder og IIIF-lenker">
         <div class="action-card upload-card">
           <div class="action-card-info">
-            <h2>📷 Les eget bilde eller skjermbilde</h2>
-            <p>Ta bilde av en bokside/avis på mobilen, velg fra kamerarull, eller lim inn med <kbd>Ctrl+V</kbd> / <kbd>⌘V</kbd>.</p>
+            <h2>📷 Les eget bilde, skjermbilde eller PDF</h2>
+            <p>Ta bilde av en bokside/avis på mobilen, velg et bilde eller en PDF (også med to spalter), eller lim inn et skjermbilde med <kbd>Ctrl+V</kbd> / <kbd>⌘V</kbd>.</p>
           </div>
           <label class="file-upload-btn" for="file-input">
             <span aria-hidden="true">📁</span>
-            <span>Velg bilde / Kamera</span>
-            <input type="file" id="file-input" accept="image/*" />
+            <span>Velg bilde, PDF / Kamera</span>
+            <input type="file" id="file-input" accept="image/*,application/pdf,.pdf" />
           </label>
         </div>
 
         <div class="action-card urn-card">
-          <h2>🔗 Åpne via NB.no-lenke, URN eller IIIF-manifest</h2>
+          <h2>🔗 Åpne via NB.no-lenke, URN, IIIF-manifest eller PDF-lenke</h2>
           <form id="iiif-form" class="iiif-form">
             <div class="iiif-input-row">
               <input
                 type="text"
                 id="iiif-url-input"
                 value="https://urn.nb.no/URN:NBN:no-nb_digibok_2015051929001"
-                placeholder="https://urn.nb.no/URN:NBN:no-nb_... eller IIIF-URL"
+                placeholder="https://urn.nb.no/URN:NBN:no-nb_..., IIIF-URL eller lenke til PDF"
                 aria-label="NB.no-lenke, URN eller IIIF-URL"
                 required
               />
@@ -420,7 +420,7 @@
     <button type="button" id="zen-split-btn" hidden></button>
   </div>
 
-  <script src="config.js?v=25" defer></script>
-  <script src="app.js?v=25" defer></script>
+  <script src="config.js?v=26" defer></script>
+  <script src="app.js?v=26" defer></script>
 </body>
 </html>

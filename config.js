@@ -9,6 +9,7 @@
  *   { nbUrn: "URN:NBN:no-nb_digibok_..." }   Nasjonalbiblioteket (katalog-API + IIIF)
  *   { manifest: "https://.../manifest" }     IIIF Presentation-manifest, versjon 2 eller 3
  *   { image: "https://.../default.jpg" }     ett enkelt bilde (eller IIIF Image-URL)
+ *   { pdf: "https://.../artikkel.pdf" }      PDF (pdf.js lastes ved behov; serveren må tillate CORS)
  *   { synthetic: "synthetic-gothic" }        innebygd testside (synthetic-gothic | synthetic-mobile | synthetic-twocol)
  *
  * Bilder fra andre institusjoner må kunne hentes fra nettleseren (CORS). De fleste IIIF-tjenester

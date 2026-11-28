@@ -29,13 +29,15 @@ bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergr
 - **One slider from the page to clean text:** from the original word images to vectorised, recoloured text
   (marching squares + Chaikin smoothing) that stays sharp at 300–400 %. Colour presets (paper, white, sepia,
   night), stroke weight and edge sharpness.
+- **PDFs, including two-column articles:** upload a PDF or paste a link; pages are rendered with pdf.js
+  (Mozilla, Apache-2.0, loaded only when a PDF is opened) and reflowed like scanned pages.
 - **Your own images:** upload or paste a photo or screenshot of a page.
 
 ## Adapt it to your collection
 
 Everything a local variant usually changes – name, start item, default appearance and the shelves of books
 and manuscripts with their sources – lives in [`config.js`](config.js). A shelf item can point to an NB URN,
-any IIIF manifest, a single image or a built-in sample page.
+any IIIF manifest, a PDF, a single image or a built-in sample page.
 
 The repository is written to be adapted by your own AI coding agent: [`AGENTS.md`](AGENTS.md) describes the
 architecture, test pages, release routine and a hand-over protocol, and `dev/debug-console.js` lets an agent

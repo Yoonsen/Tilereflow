@@ -133,9 +133,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.11.1";
+  const APP_VERSION = "1.12.0";
   const APP_RELEASE_SUMMARY =
-    "Søket i Nasjonalbiblioteket tar nå også med Bokhylla-bøker (kan leses fra norske IP-adresser), i tillegg til fritt tilgjengelige bøker. Søkeresultatene er merket «Fri» eller «Bokhylla».";
+    "PDF-er kan nå leses: last opp en PDF eller lim inn en lenke, også vitenskapelige artikler med to spalter. Tittel og undertittel over spaltene holdes samlet, og orddeling sys sammen som i bøkene.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -147,6 +147,12 @@
   // =========================================================================
 
   const HAMSUN_SULT_URN = "URN:NBN:no-nb_digibok_2015051929001";
+
+  // PDF: pdf.js (Mozilla, Apache-2.0) lastes først når en PDF åpnes, fra jsDelivr med fast versjon.
+  const PDFJS_VERSION = "4.10.38";
+  const PDFJS_BASE = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build`;
+  const PDF_RENDER_WIDTH = 1500; // samme arbeidsbredde som bilder (applyLoadedImageToCanvases)
+  const MAX_CACHED_PDF_PAGES = 8;
   // Søket i NB tar med fritt tilgjengelige bøker (publicdomain, public) og Bokhylla (norsk IP).
   // Tilgangen avgjøres uansett av NB sine servere; bøker som bare kan leses på NB holdes utenfor.
   const NB_OPEN_CONTENT_FILTER = encodeURIComponent("contentClasses:(publicdomain OR public OR bokhylla)");
@@ -511,6 +517,115 @@
       });
   }
 
+  // --- PDF (pdf.js) ---
+  let pdfjsLibPromise = null;
+  let pdfDocument = null;
+  let pdfSourceLabel = "";
+  const pdfPageCache = new Map(); // sidenummer -> ferdig tegnet canvas
+  const pdfInflightRenders = new Map();
+
+  function loadPdfJs() {
+    if (!pdfjsLibPromise) {
+      pdfjsLibPromise = import(`${PDFJS_BASE}/pdf.min.mjs`).then((lib) => {
+        lib.GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}/pdf.worker.min.mjs`;
+        return lib;
+      });
+      pdfjsLibPromise.catch(() => {
+        pdfjsLibPromise = null;
+      });
+    }
+    return pdfjsLibPromise;
+  }
+
+  function isPdfUrl(url) {
+    return /\.pdf($|[?#])/i.test(url) || /^data:application\/pdf/i.test(url);
+  }
+
+  /**
+   * Åpner en PDF (fra URL eller ArrayBuffer) som en «bok» med sidevelger og bla-knapper.
+   * Sidene tegnes av pdf.js og går så gjennom samme analyse som skannede sider.
+   */
+  async function openPdfDocument(source, fallbackTitle = "PDF-dokument", startIndex = null) {
+    statsBar.innerHTML = `<span class="stat-chip">Laster PDF-leser og dokument...</span>`;
+    try {
+      const lib = await loadPdfJs();
+      const params = source.data ? { data: source.data } : { url: source.url };
+      const doc = await lib.getDocument(params).promise;
+      if (pdfDocument && pdfDocument !== doc) pdfDocument.destroy().catch(() => {});
+      pdfDocument = doc;
+      pdfPageCache.clear();
+      pdfInflightRenders.clear();
+      pdfSourceLabel = source.url || fallbackTitle;
+
+      let title = fallbackTitle;
+      try {
+        const meta = await doc.getMetadata();
+        const metaTitle = String(meta?.info?.Title || "").trim();
+        if (metaTitle) title = metaTitle;
+      } catch (err) {
+        // Uten metadata brukes filnavnet / tittelen fra biblioteket
+      }
+
+      const pages = Array.from({ length: doc.numPages }, (_, i) => ({
+        index: i,
+        label: `Side ${i + 1}`,
+        tailId: String(i + 1),
+        pdfPage: i + 1,
+      }));
+      const startIdx =
+        typeof startIndex === "number" && startIndex >= 0 && startIndex < pages.length ? startIndex : 0;
+
+      state.savedCropRatio = null;
+      state.cropRect = null;
+      state.iiifBook = {
+        title,
+        accessText: "PDF",
+        pages,
+        currentIndex: startIdx,
+        isPdf: true,
+      };
+      renderIiifBookNavigator();
+      loadCurrentIiifBookPage();
+    } catch (err) {
+      statsBar.innerHTML = `
+        <span class="stat-chip" style="color: var(--accent-warm)">
+          Kunne ikke åpne PDF-en (${err?.message || err}). Ved PDF fra en lenke må serveren tillate henting
+          fra nettleseren (CORS); last den heller ned og åpne den som fil.
+        </span>
+      `;
+    }
+  }
+
+  /** Tegner én PDF-side til et canvas på arbeidsbredden (med enkel cache). */
+  function renderPdfPage(pageNumber) {
+    if (!pdfDocument) return Promise.reject(new Error("Ingen PDF åpen"));
+    if (pdfPageCache.has(pageNumber)) return Promise.resolve(pdfPageCache.get(pageNumber));
+    if (pdfInflightRenders.has(pageNumber)) return pdfInflightRenders.get(pageNumber);
+    const doc = pdfDocument;
+    const promise = (async () => {
+      const page = await doc.getPage(pageNumber);
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: PDF_RENDER_WIDTH / base.width });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      if (doc === pdfDocument) {
+        pdfPageCache.set(pageNumber, canvas);
+        if (pdfPageCache.size > MAX_CACHED_PDF_PAGES) {
+          pdfPageCache.delete(pdfPageCache.keys().next().value);
+        }
+      }
+      return canvas;
+    })();
+    pdfInflightRenders.set(pageNumber, promise);
+    promise.finally(() => pdfInflightRenders.delete(pageNumber)).catch(() => {});
+    return promise;
+  }
+
   /**
    * Håndterer NB.no-lenker (urn.nb.no/..., nb.no/items/...), bare URN-er,
    * IIIF Presentation-manifester og direkte IIIF Image-URLer.
@@ -520,6 +635,13 @@
   async function handleIiifInput(rawInput, initialPageIndex = null) {
     const trimmed = rawInput.trim();
     if (!trimmed) return;
+
+    // PDF-lenke
+    if (isPdfUrl(trimmed)) {
+      const name = decodeURIComponent(trimmed.split(/[?#]/)[0].split("/").pop() || "PDF-dokument");
+      await openPdfDocument({ url: trimmed }, name, initialPageIndex);
+      return;
+    }
 
     // Dersom URL-en har ?page=11 (1-basert sidetall fra NB.no-viseren), bruk page - 1 som startside
     if (initialPageIndex === null) {
@@ -861,6 +983,27 @@
     const nextPage2 = pages[curr + 2];
     const prevPage = pages[curr - 1];
 
+    if (state.iiifBook.isPdf) {
+      // Tegn neste side i bakgrunnen, så forrige og to frem
+      if (cacheStatusPill) {
+        cacheStatusPill.hidden = false;
+        cacheStatusPill.textContent = nextPage ? "⏳ Tegner neste side..." : "Siste side";
+        cacheStatusPill.classList.toggle("is-ready", !nextPage);
+      }
+      if (!nextPage) return;
+      renderPdfPage(nextPage.pdfPage)
+        .then(() => {
+          if (state.iiifBook && state.iiifBook.currentIndex === curr && cacheStatusPill) {
+            cacheStatusPill.textContent = "⚡ Neste side klar i minnet";
+            cacheStatusPill.classList.add("is-ready");
+          }
+          if (prevPage) renderPdfPage(prevPage.pdfPage).catch(() => {});
+          if (nextPage2) renderPdfPage(nextPage2.pdfPage).catch(() => {});
+        })
+        .catch(() => {});
+      return;
+    }
+
     if (!nextPage) {
       if (cacheStatusPill) {
         cacheStatusPill.hidden = false;
@@ -915,6 +1058,28 @@
     pageSelect.value = String(state.iiifBook.currentIndex);
 
     updateZenPageLabel();
+
+    if (page.pdfPage) {
+      const wantedIndex = state.iiifBook.currentIndex;
+      if (!pdfPageCache.has(page.pdfPage)) {
+        statsBar.innerHTML = `<span class="stat-chip">Tegner PDF-side ${page.pdfPage}...</span>`;
+      }
+      renderPdfPage(page.pdfPage)
+        .then((canvas) => {
+          // Brukeren kan ha bladd videre mens siden ble tegnet
+          if (!state.iiifBook || state.iiifBook.currentIndex !== wantedIndex) return;
+          applyLoadedImageToCanvases(canvas);
+          prefetchAdjacentPages();
+        })
+        .catch((err) => {
+          statsBar.innerHTML = `
+            <span class="stat-chip" style="color: var(--accent-warm)">
+              Kunne ikke tegne PDF-side ${page.pdfPage} (${err?.message || err}).
+            </span>
+          `;
+        });
+      return;
+    }
 
     const imageUrl = getIiifPageImageUrl(page);
     iiifUrlInput.value = imageUrl;
@@ -2555,6 +2720,10 @@
     const rgba = state.sourceImageData?.data;
     const colPaperSum = new Float64Array(W);
     const colPaperCount = new Uint32Array(W);
+    // Lengste sammenhengende løp av blekk per kolonne (i samplede rader): en sidekant eller et
+    // brett er en lang loddrett strek, mens venstremargen i tekst brytes av hver linjeavstand
+    const colRun = new Uint32Array(W);
+    const colMaxRun = new Uint32Array(W);
     for (let y = yStart; y < yEnd; y += 2) {
       const off = y * W;
       let rowDarkCount = 0;
@@ -2569,6 +2738,12 @@
       sampled++;
       for (let x = 0; x < W; x++) {
         colInk[x] += rowInk[x];
+        if (rowInk[x]) {
+          colRun[x]++;
+          if (colRun[x] > colMaxRun[x]) colMaxRun[x] = colRun[x];
+        } else {
+          colRun[x] = 0;
+        }
         if (!rowInk[x] && rgba) {
           const i = (off + x) * 4;
           colPaperSum[x] += (rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8;
@@ -2633,8 +2808,10 @@
       const maxTrim = Math.round((b.right - b.left + 1) * 0.08);
       const maxLineTrim = Math.round((b.right - b.left + 1) * 0.04);
       const isShadow = (xx) => medianPaper > 0 && colPaper[xx] > 0 && colPaper[xx] < medianPaper - 22;
-      // Skarp, mørk strek helt ytterst (sidekant, brett): svært høy blekktetthet
-      const isEdgeLine = (xx) => dens[xx] > Math.max(0.22, medianTextDens * 2.5);
+      // Skarp, mørk strek helt ytterst (sidekant, brett): svært høy blekktetthet OG et langt
+      // sammenhengende loddrett løp (ikke bare tett venstremarg i justert sats eller PDF)
+      const isEdgeLine = (xx) =>
+        dens[xx] > Math.max(0.22, medianTextDens * 2.5) && colMaxRun[xx] >= sampled * 0.15;
       let bl = b.left;
       let br = b.right;
       for (let x = b.left; x <= b.left + maxTrim; x++) {
@@ -2692,7 +2869,8 @@
       }
     }
     // Lukk små hull (mellom bokstavrader) og fjern korte løp (støv, enkeltstreker)
-    const minSpanH = Math.max(10, Math.round(H * 0.012));
+    // Minstehøyde for en rad over spaltene: lav nok for en undertittel i liten skrift
+    const minSpanH = Math.max(8, Math.round(H * 0.006));
     const runsY = [];
     for (let y = 0; y < H; ) {
       if (!spans[y]) {
@@ -2718,9 +2896,37 @@
     }
     const pageTop = Math.min(...columnRects.map((r) => r.y));
     const pageBottom = Math.max(...columnRects.map((r) => r.y + r.h - 1));
+    const spanLeft = Math.min(...columnRects.map((r) => r.x));
+    const spanRight = Math.max(...columnRects.map((r) => r.x + r.w - 1));
+    // Utvid hver rad loddrett til hele tekstlinjen den står i (rader med blekk over hele
+    // bredden), så store bokstaver og underlengder i en overskrift ikke havner i spaltene
+    const rowHasInk = (y) => {
+      const off = y * W;
+      let ink = 0;
+      for (let xx = spanLeft; xx <= spanRight; xx += 2) {
+        if (gray[off + xx] < inkThreshold && ++ink >= 2) return true;
+      }
+      return false;
+    };
+    const maxGrowY = Math.round(H * 0.04);
     const spanRuns = runsY
-      .map(([a, b2]) => [Math.max(pageTop, a - 3), Math.min(pageBottom, b2 + 3)])
-      .filter(([a, b2]) => b2 - a + 1 >= minSpanH);
+      // Rader som berører kanten av sideområdet er støy fra sidekant/skygge, ikke overskrifter
+      .filter(([a, b2]) => a > pageTop + 2 && b2 < pageBottom - 2)
+      .map(([a, b2]) => {
+        let top = a;
+        let bottom = b2;
+        for (let k = 0; k < maxGrowY && top - 1 >= pageTop && rowHasInk(top - 1); k++) top--;
+        for (let k = 0; k < maxGrowY && bottom + 1 <= pageBottom && rowHasInk(bottom + 1); k++) bottom++;
+        return [Math.max(pageTop, top - 2), Math.min(pageBottom, bottom + 2)];
+      })
+      .filter(([a, b2]) => b2 - a + 1 >= minSpanH)
+      // Slå sammen rader som nå overlapper
+      .reduce((acc, run) => {
+        const last = acc[acc.length - 1];
+        if (last && run[0] <= last[1] + 1) last[1] = Math.max(last[1], run[1]);
+        else acc.push([...run]);
+        return acc;
+      }, []);
     if (spanRuns.length === 0) return columnRects;
     // Spenner hele siden over: da er det egentlig én spalte
     const spanTotal = spanRuns.reduce((sum, [a, b2]) => sum + (b2 - a + 1), 0);
@@ -2730,12 +2936,14 @@
     const fullRight = Math.max(...columnRects.map((r) => r.x + r.w - 1));
     const ordered = [];
     let cursor = pageTop;
+    // Tynne skiver mellom to rader over spaltene (rom mellom tittel og undertittel) droppes
+    const minColumnH = Math.max(minSpanH, Math.round(H * 0.015));
     const pushColumns = (y0, y1) => {
-      if (y1 - y0 + 1 < minSpanH) return;
+      if (y1 - y0 + 1 < minColumnH) return;
       for (const r of columnRects) {
         const top = Math.max(y0, r.y);
         const bottom = Math.min(y1, r.y + r.h - 1);
-        if (bottom - top + 1 >= minSpanH) ordered.push({ x: r.x, y: top, w: r.w, h: bottom - top + 1 });
+        if (bottom - top + 1 >= minColumnH) ordered.push({ x: r.x, y: top, w: r.w, h: bottom - top + 1 });
       }
     };
     for (const [a, b2] of spanRuns) {
@@ -4183,6 +4391,18 @@
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      const resumeTitleEl = document.getElementById("resume-book-title");
+      if (resumeTitleEl) resumeTitleEl.textContent = file.name;
+      openReaderScreen();
+      file
+        .arrayBuffer()
+        .then((data) => openPdfDocument({ data }, file.name.replace(/\.pdf$/i, "")))
+        .catch((err) => {
+          statsBar.innerHTML = `<span class="stat-chip" style="color: var(--accent-warm)">Kunne ikke lese filen (${err?.message || err}).</span>`;
+        });
+      return;
+    }
     state.iiifBook = null;
     renderIiifBookNavigator();
     const resumeTitleEl = document.getElementById("resume-book-title");
@@ -4573,6 +4793,9 @@
     } else if (src.manifest) {
       iiifUrlInput.value = src.manifest;
       loadIiifManifestUrl(src.manifest, startPage);
+    } else if (src.pdf) {
+      iiifUrlInput.value = src.pdf;
+      openPdfDocument({ url: src.pdf }, item.title || "PDF-dokument", startPage);
     } else if (src.image) {
       iiifUrlInput.value = src.image;
       state.iiifBook = null;

@@ -12,7 +12,9 @@ A static browser app that reflows scanned, pixel-based text **without OCR**. Tex
 pages of an opening), text lines, baselines and word gaps are found directly in the pixels. Each word is cut
 out (and optionally vectorised with marching squares + Chaikin smoothing), and the words flow as `<canvas>`
 tiles in a `flex-wrap` container. Sources: the user's own images, the clipboard, National Library of Norway
-(NB.no) URNs, and IIIF Presentation (v2/v3) and Image URLs from any provider that allows CORS.
+(NB.no) URNs, IIIF Presentation (v2/v3) and Image URLs from any provider that allows CORS, and PDFs
+(uploaded or by URL). PDF pages are rendered by pdf.js (Mozilla, Apache-2.0), loaded on demand from jsDelivr
+at a pinned version (`PDFJS_VERSION` in `app.js`), and then analysed like scanned pages.
 
 ## Files
 
@@ -24,13 +26,14 @@ tiles in a `flex-wrap` container. Sources: the user's own images, the clipboard,
 | `app.js` | All logic in one IIFE (~4,900 lines), split into numbered sections with `// ====` headings (see below). |
 | `version.json` | Version and release note; read by the app to show a "new version" banner. |
 | `favicon.svg` | Icon. |
-| `dev/` | Developer tools (console debugging). Not published. |
+| `dev/` | Developer tools: `debug-console.js` (console debugging) and `make-test-pdf.py` (synthetic two-column test PDF). Not published. |
 | `.github/workflows/pages.yml` | Publishes to GitHub Pages on push to `main`. |
 
 Sections in `app.js` (find them with `grep -n '^  // [0-9]\.' app.js`):
 
 1. Synthetic sample pages and open IIIF sources (NB.no)
-2. Loading from file, clipboard and IIIF (`api.nb.no/catalog/v1`, page cache `pageImageCache`)
+2. Loading from file, clipboard, IIIF (`api.nb.no/catalog/v1`, page cache `pageImageCache`) and PDF
+   (`openPdfDocument`, `renderPdfPage`, page cache `pdfPageCache`)
 3. Image analysis: greyscale, integral image / adaptive threshold, Otsu, text blocks (`detectTextBlocks`),
    line and word segmentation (`segmentRegion`)
 4. Overlay drawing of word boxes and the crop
@@ -84,7 +87,9 @@ and `app.js` in a temporary folder and serve it on another port.
 Good test pages (0-based page index): *Sult* (`URN:NBN:no-nb_digibok_2015051929001`) 12, 14, 15 (dark right
 page edge), 16, 40, 81 (descenders as a separate line), 120; the blackletter book `…2017112348049` 40, 60;
 small italic type `…2006082300044` 12. Two-page opening with handwriting: Wellcome "Receipt Book" (shelf
-"Manuskripter"), page 4. Two columns: the built-in "Norsk Folkeblad" demo. No ordinary NB book page may be
+"Manuskripter"), page 4. Two columns: the built-in "Norsk Folkeblad" demo, and a born-digital two-column
+PDF from `python3 dev/make-test-pdf.py tmp/test-twocol.pdf` (open `/tmp/test-twocol.pdf` in the link field;
+expect title and subtitle as full-width blocks, intact left margins and stitched hyphens such as "projection"). No ordinary NB book page may be
 split into several blocks (`state.detectedTextBlocks` must be empty).
 
 ## Adapting the app (local variants)
@@ -94,7 +99,9 @@ with its own AI agent. Common recipes:
 
 - **Your own shelf / collection:** edit `shelves` in `config.js`. Each item has `id`, `title`, `author`, `tag`,
   `note`, optionally `cover` (image URL) or `glyph`, `startPage` (0-based) and one `source`:
-  `{ nbUrn }`, `{ manifest }` (IIIF Presentation 2 or 3), `{ image }` or `{ synthetic }`.
+  `{ nbUrn }`, `{ manifest }` (IIIF Presentation 2 or 3), `{ pdf }`, `{ image }` or `{ synthetic }`.
+- **PDFs:** users can upload a PDF or paste a link; a shelf item can use `source.pdf`. A PDF by URL needs a
+  server that allows CORS. Pages are rendered at `PDF_RENDER_WIDTH` (1500 px).
 - **Another IIIF provider (manuscripts, other libraries):** add the manifest URL as `source.manifest`.
   The provider must allow fetching from the browser (CORS; check with
   `curl -H 'Origin: http://localhost' -D - <url>`), and the licence must permit the use. Image services on
@@ -113,7 +120,8 @@ with its own AI agent. Common recipes:
 
 Known limitations: handwriting with slanted or curved lines produces fragments (lines are sought
 horizontally); a headline spanning two columns is split if its word gap falls in the column gutter;
-hyphenated words are not stitched across columns or pages.
+hyphenated words are not stitched across columns or pages; figures and tables in PDFs are not yet kept as
+image tiles (very tall blocks are dropped by the line finder).
 
 ## Technical constraints
 
