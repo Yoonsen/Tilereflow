@@ -87,6 +87,11 @@ I stedet for tradisjonell panorering/zooming segmenterer appen tekstlinjer og en
   - `dev/debug-console.js`: `regression()` kjører hele testsettet; feilsøkingskroken har `openUrl()` og `openItem()`.
   - Testet: P06 (4 sider, alle 25 sammensydde ord på s. 3 ekte), test-PDF (4 sammenføyninger), Wellcome (52 linjer), NB-sider (ingen deles).
 
+- [x] **v1.12.2 – Sammendrag, referanser og formler:**
+  - Avsnittssignalene sammenligner med nabolinjene: innrykk teller bare når linjen står lenger inn enn både linjen før og etter (eller selv er kort); hengende innrykk (referanser) gir nytt avsnitt der en linje ved margen stikker ut og neste står inn igjen; «forrige linje kort» gjelder bare når linjen selv starter ved margen eller har første-linje-innrykk, og høyrekant-referansen begrenses til blokkens typiske høyremarg (støvkorn langt ute til høyre ga falske avsnitt i frakturboken). Viste linjer (formel, midtstilt overskrift) må stå minst 2,5 × innrykk / 8 % av linjebredden inne.
+  - Tett påfølgende viste bånd (brøk, formel over flere linjer) slås sammen til ett høyt bånd. Høye linjer (sammenslått formel, eller ≤ 4 ord med bånd > 1,6 × linjehøyde) får utklipp som dekker hele båndet i stedet for fast høyde rundt grunnlinjen.
+  - P06: sammendrag og referanser flyter som hele avsnitt; s. 1: 47 → 21 avsnittsstarter, s. 4: 23 → 11. NB-sider uendret (én bok, …608001 s. 60, fikk to midtstilte linjer slått sammen).
+
 ### 🚧 Pågår
 _(Ingenting akkurat nå. Skriv mål, hva som er prøvd, testsider og neste steg her når du starter på noe.)_
 
@@ -96,7 +101,7 @@ Kjente svakheter å se på:
 - Håndskrift med skrå/bøyde linjer gir fragmenter (linjer søkes vannrett i hele blokken). Mulig løsning: linjesøk i vertikale striper som kobles sammen, eller skjevhet per blokk.
 - XY-cut: overskrift over to spalter deles hvis ordmellomrommet i overskriften faller i spaltemellomrommet (f.eks. «Norsk Folkeblad»-demoen).
 - Orddeling sys ikke sammen på tvers av spalter/sider.
-- PDF: brøker i viste formler (teller over nevner) kan deles over to rader.
+- PDF: formler i løpende tekst (ikke viste) med høye tegn kan fortsatt klippes litt.
 - PDF: figurer og tabeller blir ikke bevart som bildebrikker (svært høye bånd forkastes av linjesøket). Fotnoter og løpende topptekst behandles som vanlig tekst.
 - Stor initial (som «D» i Sult s. 12) blir delt over to linjer.
 - I `continuous-liquid-flow` får sammensydde ord fra kursiv småsats av og til et lite mellomrom før andre del (f.eks. «theater historie», bok …300044 s. 100).

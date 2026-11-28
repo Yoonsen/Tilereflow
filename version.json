@@ -1,5 +1,5 @@
 {
-  "version": "1.12.1",
-  "updatedAt": "2026-11-28T15:26:00+01:00",
-  "summary": "Færre «spøkelsesavsnitt»: når originalens linjeskift beholdes, får alle linjer nå plass (før ble de bredeste linjene brutt, så enkeltord sto alene), og nye avsnitt gjenkjennes ut fra avstanden mellom grunnlinjene. Spalter finnes også når tittel og forfatterliste står over spaltemellomrommet."
+  "version": "1.12.2",
+  "updatedAt": "2026-11-28T15:37:00+01:00",
+  "summary": "Sammendrag med innrykk på begge sider og referanser med hengende innrykk flyter nå som hele avsnitt i stedet for linje for linje. Brøker og formler over flere linjer holdes samlet, og høye formler og overskrifter klippes ikke lenger."
 }

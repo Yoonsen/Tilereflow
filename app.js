@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.12.1";
+  const APP_VERSION = "1.12.2";
   const APP_RELEASE_SUMMARY =
-    "Færre «spøkelsesavsnitt»: når originalens linjeskift beholdes, får alle linjer nå plass (før ble de bredeste linjene brutt, så enkeltord sto alene), og nye avsnitt gjenkjennes ut fra avstanden mellom grunnlinjene. Spalter finnes også når tittel og forfatterliste står over spaltemellomrommet.";
+    "Sammendrag med innrykk på begge sider og referanser med hengende innrykk flyter nå som hele avsnitt i stedet for linje for linje. Brøker og formler over flere linjer holdes samlet, og høye formler og overskrifter klippes ikke lenger.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -1841,6 +1841,62 @@
       return bands;
     }
 
+    // --- Viste formler: slå sammen tett påfølgende, dypt innrykkede og korte bånd ---
+    // En brøk (teller over nevner) eller en formel over flere linjer deles ellers i separate
+    // linjer, og hver del klippes. Slike bånd slås sammen til én høy linje.
+    if (validBands.length >= 3) {
+      const extents = validBands.map((b) => {
+        let left = -1;
+        let right = -1;
+        for (let c = 0; c < roiW; c += 2) {
+          for (let r = b.top; r <= b.bottom; r += 2) {
+            if (state.gray[(y0 + r) * fullW + x0 + c] < inkThreshold) {
+              if (left < 0) left = c;
+              right = c;
+              break;
+            }
+          }
+        }
+        return { left, right };
+      });
+      const lefts = extents.map((e) => e.left).filter((v) => v >= 0).sort((a, b) => a - b);
+      const rights = extents.map((e) => e.right).filter((v) => v >= 0).sort((a, b) => a - b);
+      const regionLeft = lefts[Math.floor(lefts.length * 0.1)] ?? 0;
+      const regionRight = rights[Math.floor(rights.length * 0.9)] ?? roiW - 1;
+      const regionSpan = Math.max(40, regionRight - regionLeft);
+      const isDisplayBand = (i) =>
+        extents[i].left >= 0 &&
+        extents[i].left - regionLeft >= Math.max(refSingleH * 1.6, regionSpan * 0.08) &&
+        extents[i].right - extents[i].left < regionSpan * 0.65;
+      const merged = [];
+      for (let i = 0; i < validBands.length; i++) {
+        const b = { ...validBands[i] };
+        const prev = merged[merged.length - 1];
+        if (
+          prev &&
+          prev.isDisplay &&
+          isDisplayBand(i) &&
+          b.top - prev.bottom <= refSingleH * 0.6 &&
+          Math.min(prev.right, extents[i].right) - Math.max(prev.left, extents[i].left) >
+            0.3 * Math.min(prev.right - prev.left, extents[i].right - extents[i].left)
+        ) {
+          prev.bottom = b.bottom;
+          prev.left = Math.min(prev.left, extents[i].left);
+          prev.right = Math.max(prev.right, extents[i].right);
+          prev.isTall = true;
+          continue;
+        }
+        b.isDisplay = isDisplayBand(i);
+        b.left = extents[i].left;
+        b.right = extents[i].right;
+        merged.push(b);
+      }
+      if (merged.length !== validBands.length) {
+        validBands.length = 0;
+        validBands.push(...merged);
+      }
+    }
+
     // Beregn median linjehøyde og median linjeavstand (for å oppdage avsnittsskift!)
     const heights = validBands.map((b) => b.bottom - b.top + 1);
     const medianLineHeight = computeMedian(heights) || 24;
@@ -2506,6 +2562,23 @@
         }
       }
 
+      // Høye linjer (sammenslått formel, stor overskrift, summetegn): utklippet dekker hele
+      // båndet i stedet for fast høyde rundt grunnlinjen, så ingenting klippes. Slike linjer
+      // står uansett på egen rad i leseren.
+      // (Bare for linjer med få ord: en vanlig tekstlinje med høy initial skal beholde felles
+      // grunnlinje med ordene rundt.)
+      if (band.isTall || (bandH > medianLineHeight * 1.6 && lineWords.length <= 4)) {
+        const pad = 3;
+        const tallTop = Math.max(y0, absTop - pad);
+        const tallH = Math.min(y1, absBottom + pad + 1) - tallTop;
+        for (const wObj of lineWords) {
+          wObj.y = tallTop;
+          wObj.h = tallH;
+          wObj.localSlope = 0;
+          wObj.isTallLine = true;
+        }
+      }
+
       // Sjekk om siste ord på linjen ender med en frittstående bindestrek (tre tilfeller):
       // A) Bindestreken ble skilt ut som en egen liten "wordSpan" helt til høyre
       // B) Bindestreken er siste frittstående "charRun" inne i siste ord
@@ -2654,29 +2727,72 @@
       }
       const medianPitch = computeMedian(pitches) || medianLineHeight * 1.3;
 
+      // Innrykk og korte linjer vurderes mot NABOLINJENE, ikke bare mot blokkens marger.
+      // Ellers blir hver linje i et sammendrag med innrykk på begge sider, og hver
+      // fortsettelseslinje i en referanse med hengende innrykk, et nytt «avsnitt».
+      const indentMin = Math.max(11, medianLineHeight * 0.65);
+      const shortMin = Math.max(24, typicalLineSpan * 0.14);
       for (let i = 1; i < lines.length; i++) {
         const curr = lines[i];
         const prev = lines[i - 1];
+        const next = lines[i + 1] || null;
 
         // Signal 1: Ekstra vertikal linjeavstand (moderne sats / luft mellom avsnitt)
         const pitch = curr.baseline - prev.baseline;
         const hasVerticalGap =
           pitch > medianPitch * 1.35 && pitch - medianPitch > medianLineHeight * 0.3;
 
-        // Signal 2: Første-linjes innrykk på nåværende linje (klassisk boksats som i Sult / Skram)
-        const indentPx = curr.leftEdge - pageLeftMargin;
+        // Signal 2: Første-linjes innrykk (klassisk boksats som i Sult / Skram): linjen står
+        // lenger inn enn linjen før, og enten lenger inn enn linjen etter, eller den er selv en
+        // kort linje (replikk på én linje)
+        const indentVsPrev = curr.leftEdge - prev.leftEdge;
+        // Høyrekant-referansen begrenses til blokkens typiske høyremarg, så et støvkorn langt
+        // ute til høyre på en nabolinje ikke får vanlige linjer til å se korte ut
+        const rightCap = pageRightMargin + indentMin;
+        const currShort =
+          Math.min(rightCap, Math.max(prev.rightEdge, next ? next.rightEdge : 0)) - curr.rightEdge >=
+          shortMin;
         const hasIndent =
-          indentPx >= Math.max(11, medianLineHeight * 0.65) &&
-          indentPx <= typicalLineSpan * 0.45;
+          indentVsPrev >= indentMin &&
+          curr.leftEdge - pageLeftMargin <= typicalLineSpan * 0.45 &&
+          (!next || curr.leftEdge - next.leftEdge >= indentMin || currShort);
 
-        // Signal 3: Foregående linje sluttet tydelig før høyremargen (kort sluttlinje i avsnitt)
-        const prevShortfall = pageRightMargin - prev.rightEdge;
+        // Signal 2b: Hengende innrykk (referanser): linjen stikker ut mot venstre i forhold
+        // til linjen før, og linjen etter står inn igjen
+        const hasOutdent =
+          prev.leftEdge - curr.leftEdge >= indentMin &&
+          Boolean(next) &&
+          next.leftEdge - curr.leftEdge >= indentMin &&
+          // Linjen som stikker ut, står ved blokkens marg (ikke et merke langt ute i margen)
+          Math.abs(curr.leftEdge - pageLeftMargin) < indentMin;
+
+        // Signal 3: Foregående linje sluttet tydelig før nabolinjene (kort sluttlinje i avsnitt)
+        // Gjelder bare når linjen selv starter ved margen eller har første-linje-innrykk: en linje
+        // som fortsetter en innrykket blokk (hengende innrykk i referanser, sammendrag) er ikke
+        // et nytt avsnitt selv om linjen før var kort (ujevn høyremarg)
+        const prevRef = Math.min(
+          rightCap,
+          Math.max(curr.rightEdge, i >= 2 ? lines[i - 2].rightEdge : curr.rightEdge)
+        );
+        const currAtMargin = curr.leftEdge - pageLeftMargin < indentMin * 0.5;
         const prevEndedEarly =
-          prevShortfall >= Math.max(24, typicalLineSpan * 0.14);
+          prevRef - prev.rightEdge >= shortMin && (currAtMargin || hasIndent);
 
-        if (hasVerticalGap || hasIndent || prevEndedEarly) {
+        // Signal 4: Vist linje (formel, midtstilt overskrift): kort og inntrukket på begge sider
+        // av blokken. (Et sammendrag er også inntrukket på begge sider, men linjene er lange.)
+        // Viste linjer står tydelig dypere inne enn et vanlig innrykk (en kort sluttlinje i en
+        // referanse med hengende innrykk er ikke en formel)
+        const displayIndent = Math.max(indentMin * 2.5, typicalLineSpan * 0.08);
+        const isDisplay = (l) =>
+          l.leftEdge - pageLeftMargin >= displayIndent &&
+          pageRightMargin - l.rightEdge >= indentMin &&
+          l.rightEdge - l.leftEdge < typicalLineSpan * 0.65;
+        const isDisplayLine = isDisplay(curr);
+        const prevWasDisplay = isDisplay(prev);
+
+        if (hasVerticalGap || hasIndent || hasOutdent || prevEndedEarly || isDisplayLine || prevWasDisplay) {
           curr.isParagraphStart = true;
-          curr.hasFirstLineIndent = hasIndent || prevEndedEarly;
+          curr.hasFirstLineIndent = hasIndent || (prevEndedEarly && !hasOutdent && !isDisplayLine);
           paragraphCount++;
         }
       }
