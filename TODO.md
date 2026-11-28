@@ -94,6 +94,8 @@ I stedet for tradisjonell panorering/zooming segmenterer appen tekstlinjer og en
 
 - [x] **v1.13.0 – Ryddigere forside og farger:** tre kompakte felt (søk i nettbiblioteket, lim inn lenke, egen fil), hyllene delt i Bøker / Håndskrift / Testsider med kortere tekster, to bokkort i bredden på mobil. Blekkblå `--brand` (#284a7e / #9dbbe8 i mørk modus) i stedet for Tailwind-blå, også i ikonet og Aa-pillen; grønn `.done-btn` for «Ferdig» i Aa-menyen og utsnittsvinduet. Lenkefeltet fylles ikke lenger med adressen til siden som er åpen.
 
+- [x] **v1.14.0 – Bla ved å dra forbi slutten:** boksiden er den aktive enheten. Inne i siden rulles det fritt; et nytt drag forbi bunnen (toppen) blar til neste (forrige) side når det passerer en terskel (110 px berøring, 260 akkumulert deltaY for styreflate/hjul). Treghet fra en rulling som startet midt på siden blar aldri om (ny bevegelse krever en pause på 260 ms), og resten av bevegelsen etter et sideskift svelges. Indikator med fremdriftsstrek («Dra/Rull videre …» → «Slipp …»), liten gummistrikk-effekt (ikke ved redusert bevegelse), sidetall vises og annonseres etter sideskift. Bakover ved å dra forbi toppen starter nederst på forrige side. Sideveis to-finger-sveip på styreflate, mellomrom/PageDown/PageUp. Ordmarkeringen vises bare når tracing-laben er åpen.
+
 ### 🚧 Pågår
 _(Ingenting akkurat nå. Skriv mål, hva som er prøvd, testsider og neste steg her når du starter på noe.)_
 

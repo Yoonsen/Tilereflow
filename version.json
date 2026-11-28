@@ -1,5 +1,5 @@
 {
-  "version": "1.13.0",
-  "updatedAt": "2026-11-28T16:55:00+01:00",
-  "summary": "Ryddigere forside: søk i nettbiblioteket, lim inn lenke eller velg egen fil (PDF, PNG, JPG), og bokhyllene delt i bøker, håndskrift og testsider. Roligere blekkblå farge, og en grønn Ferdig-knapp som viser hvordan Aa-menyen lukkes."
+  "version": "1.14.0",
+  "updatedAt": "2026-11-28T17:40:00+01:00",
+  "summary": "Bla om ved å dra forbi slutten av siden: rullingen stopper nederst, og et nytt drag (finger, styreflate eller musehjul) blar til neste side, med en indikator som viser når du kan slippe. Mellomrom og PageDown blar også. Ordene får ikke lenger ramme når du peker eller trykker på dem."
 }

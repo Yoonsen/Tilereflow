@@ -565,6 +565,7 @@ body[data-app-screen="reader"] #library-view {
   column-gap: var(--liquid-word-gap);
   transition: background-color 0.2s ease;
   touch-action: pan-y;
+  overscroll-behavior: contain;
 }
 
 /* Fargevalg (Aa → Farger). --reader-bg settes fra app.js (Papir = målt papirtone). */
@@ -641,6 +642,83 @@ body[data-app-screen="reader"] #library-view {
 }
 
 /* Mikro-statuslinje helt nederst på boksiden (som på Kindle Paperwhite) */
+/* Dra forbi slutten av siden for å bla: indikator og sidetall etter sideskift */
+.page-pull-indicator {
+  position: fixed;
+  left: 50%;
+  bottom: max(2.6rem, env(safe-area-inset-bottom, 0px) + 2.2rem);
+  z-index: 95;
+  transform: translate(-50%, 8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-inline-size: 12rem;
+  padding: 0.5rem 0.95rem 0.6rem;
+  border-radius: 0.85rem;
+  background-color: rgba(20, 23, 30, 0.86);
+  color: #f8fafc;
+  font-size: 0.82rem;
+  font-weight: 650;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.page-pull-indicator.at-top {
+  bottom: auto;
+  top: max(1rem, env(safe-area-inset-top, 0px) + 0.6rem);
+  transform: translate(-50%, -8px);
+}
+
+.page-pull-indicator.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.page-pull-bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 4px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.page-pull-bar > span {
+  display: block;
+  block-size: 100%;
+  background-color: #a9c4ea;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.page-pull-indicator.is-ready .page-pull-bar > span {
+  background-color: #5cc48b;
+}
+
+.page-pull-indicator.is-flash .page-pull-bar {
+  display: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-pull-indicator {
+    transition: none;
+  }
+}
+
 .book-micro-statusbar {
   block-size: 1.85rem;
   padding: 0 clamp(0.85rem, 3vw, 2rem) env(safe-area-inset-bottom, 0px);
@@ -1301,9 +1379,14 @@ input[type="text"] {
   outline: 2px solid transparent;
 }
 
-.word-token:hover,
-.word-token:focus-visible,
-.word-token.active-word {
+/* Markering brukes bare av tracing-laben (Aa → Flere valg); vanlig lesing er uten rammer */
+.liquid-reader:not(.lab-open) .word-token {
+  cursor: inherit;
+}
+
+.liquid-reader.lab-open .word-token:hover,
+.liquid-reader.lab-open .word-token.active-word,
+.word-token:focus-visible {
   outline-color: var(--accent-warm);
   z-index: 2;
 }

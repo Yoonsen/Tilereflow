@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.13.0";
+  const APP_VERSION = "1.14.0";
   const APP_RELEASE_SUMMARY =
-    "Ryddigere forside: søk i nettbiblioteket, lim inn lenke eller velg egen fil (PDF, PNG, JPG), og bokhyllene delt i bøker, håndskrift og testsider. Roligere blekkblå farge, og en grønn Ferdig-knapp som viser hvordan Aa-menyen lukkes.";
+    "Bla om ved å dra forbi slutten av siden: rullingen stopper nederst, og et nytt drag (finger, styreflate eller musehjul) blar til neste side, med en indikator som viser når du kan slippe. Mellomrom og PageDown blar også. Ordene får ikke lenger ramme når du peker eller trykker på dem.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -489,6 +489,13 @@
     }
     ingestCanvasSource();
     liquidReader.scrollTop = 0;
+    if (state.scrollToEndOnNextPage) {
+      // Blad bakover ved å dra forbi toppen: start nederst på forrige side, som i en lang rull
+      state.scrollToEndOnNextPage = false;
+      requestAnimationFrame(() => {
+        liquidReader.scrollTop = liquidReader.scrollHeight;
+      });
+    }
   }
 
   function loadExternalImageUrl(url, fallbackNotice, onReadyCallback = null) {
@@ -4022,7 +4029,6 @@
           token.classList.add("active-word");
         }
         token.dataset.wordId = String(word.id);
-        token.title = `Linje ${line.lineIndex + 1}, ord #${word.id} — Klikk for å inspisere i lupe`;
 
         const wCanvas = createWordStack(word, inkThreshold);
 
@@ -4839,6 +4845,15 @@
   let hudTimerId = null;
   const HUD_DISPLAY_DURATION_MS = 4200;
 
+  // Ordmarkering (ramme ved peker/trykk) vises bare når tracing-laben under «Flere valg» er åpen
+  const traceLabDetails = document.getElementById("trace-lab-details");
+  if (traceLabDetails) {
+    const syncLabClass = () =>
+      liquidReader.classList.toggle("lab-open", traceLabDetails.open);
+    traceLabDetails.addEventListener("toggle", syncLabClass);
+    syncLabClass();
+  }
+
   function isAnySheetOpen() {
     const aaOpen = aaSettingsSheet && !aaSettingsSheet.hasAttribute("hidden");
     const cropOpen = cropInspectorSheet && !cropInspectorSheet.hasAttribute("hidden");
@@ -5211,17 +5226,219 @@
     }
   }
 
-  function turnBookPage(delta) {
+  function canTurnBookPage(delta) {
     if (!state.iiifBook) return false;
     const nextIdx = state.iiifBook.currentIndex + delta;
-    if (nextIdx < 0 || nextIdx >= state.iiifBook.pages.length) return false;
-    state.iiifBook.currentIndex = nextIdx;
+    return nextIdx >= 0 && nextIdx < state.iiifBook.pages.length;
+  }
+
+  function turnBookPage(delta, { fromPull = false } = {}) {
+    if (!canTurnBookPage(delta)) return false;
+    state.iiifBook.currentIndex += delta;
+    state.scrollToEndOnNextPage = fromPull && delta < 0;
     loadCurrentIiifBookPage();
     updateZenPageLabel();
+    flashPageIndicator();
     return true;
   }
 
-  // Sveip (venstre/høyre, eller opp ved bunnen / ned ved toppen) og trykk for tidsstyrte piller
+  // -------------------------------------------------------------------------
+  // Dra forbi slutten for å bla (berøring, styreflate og musehjul)
+  //
+  // Boksiden er den aktive enheten. Inne i siden rulles det fritt; rullingen stopper ved
+  // slutten (eller toppen), og først et NYTT drag videre forbi kanten blar om. Treghet
+  // (momentum) fra en rulling som startet midt på siden blar aldri om.
+  // -------------------------------------------------------------------------
+  const pageIndicator = document.createElement("div");
+  pageIndicator.className = "page-pull-indicator";
+  pageIndicator.setAttribute("aria-hidden", "true");
+  pageIndicator.innerHTML = '<span class="page-pull-text"></span><span class="page-pull-bar"><span></span></span>';
+  readerView?.appendChild(pageIndicator);
+  const pageIndicatorText = pageIndicator.querySelector(".page-pull-text");
+  const pageIndicatorBar = pageIndicator.querySelector(".page-pull-bar > span");
+  // Sidetall annonseres for skjermlesere etter sideskift
+  const pageAnnouncer = document.createElement("div");
+  pageAnnouncer.className = "visually-hidden";
+  pageAnnouncer.setAttribute("aria-live", "polite");
+  readerView?.appendChild(pageAnnouncer);
+  let pageIndicatorTimer = null;
+
+  const PULL_THRESHOLD_TOUCH = 110; // px fingeren må dra forbi kanten
+  const PULL_THRESHOLD_WHEEL = 260; // akkumulert deltaY for styreflate/hjul
+  const WHEEL_GESTURE_GAP_MS = 260; // pause som skiller to rullebevegelser
+
+  function isScrolledToEnd(dir) {
+    if (dir > 0) {
+      return liquidReader.scrollTop + liquidReader.clientHeight >= liquidReader.scrollHeight - 3;
+    }
+    return liquidReader.scrollTop <= 3;
+  }
+
+  function showPull(dir, progress, verb) {
+    if (pageIndicatorTimer) {
+      clearTimeout(pageIndicatorTimer);
+      pageIndicatorTimer = null;
+    }
+    const p = Math.max(0, Math.min(1, progress));
+    const ready = p >= 1;
+    const target = dir > 0 ? "neste side" : "forrige side";
+    pageIndicatorText.textContent = ready ? `Slipp for ${target}` : `${verb} videre for ${target}`;
+    pageIndicatorBar.style.transform = `scaleX(${p.toFixed(3)})`;
+    pageIndicator.classList.toggle("at-top", dir < 0);
+    pageIndicator.classList.toggle("is-ready", ready);
+    pageIndicator.classList.add("is-visible");
+    // Liten gummistrikk-effekt på boksiden (ikke ved redusert bevegelse)
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const shift = -dir * Math.min(36, p * 36);
+    liquidReader.style.transition = "none";
+    liquidReader.style.transform = `translateY(${shift.toFixed(1)}px)`;
+  }
+
+  function releasePull() {
+    liquidReader.style.transition = "transform 0.22s ease";
+    liquidReader.style.transform = "";
+    pageIndicator.classList.remove("is-visible", "is-ready");
+  }
+
+  function flashPageIndicator() {
+    if (!state.iiifBook) return;
+    releasePull();
+    const idx = state.iiifBook.currentIndex;
+    const total = state.iiifBook.pages.length;
+    const label = state.iiifBook.pages[idx]?.label;
+    const text = label ? `${label} · ${idx + 1} / ${total}` : `Side ${idx + 1} av ${total}`;
+    pageIndicatorText.textContent = text;
+    pageAnnouncer.textContent = text;
+    pageIndicatorBar.style.transform = "scaleX(0)";
+    pageIndicator.classList.remove("at-top", "is-ready");
+    pageIndicator.classList.add("is-visible", "is-flash");
+    if (pageIndicatorTimer) clearTimeout(pageIndicatorTimer);
+    pageIndicatorTimer = setTimeout(() => {
+      pageIndicator.classList.remove("is-visible", "is-flash");
+      pageIndicatorTimer = null;
+    }, 1300);
+  }
+
+  // Berøring: bruker touch-hendelser fordi pointer-hendelser avbrytes når nettleseren ruller
+  const touchPull = { active: false, dir: 0, startX: 0, startY: 0, amount: 0, atTop: false, atBottom: false };
+
+  liquidReader.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 1) {
+        touchPull.active = false;
+        return;
+      }
+      const t = e.touches[0];
+      touchPull.active = true;
+      touchPull.dir = 0;
+      touchPull.amount = 0;
+      touchPull.startX = t.clientX;
+      touchPull.startY = t.clientY;
+      touchPull.atTop = isScrolledToEnd(-1);
+      touchPull.atBottom = isScrolledToEnd(1);
+    },
+    { passive: true }
+  );
+
+  liquidReader.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!touchPull.active || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - touchPull.startX;
+      const dy = t.clientY - touchPull.startY;
+      if (Math.abs(dy) < Math.abs(dx) * 1.2) return;
+      let dir = 0;
+      if (dy < 0 && touchPull.atBottom) dir = 1;
+      else if (dy > 0 && touchPull.atTop) dir = -1;
+      if (!dir || !canTurnBookPage(dir)) {
+        if (touchPull.dir) releasePull();
+        touchPull.dir = 0;
+        return;
+      }
+      touchPull.dir = dir;
+      touchPull.amount = Math.abs(dy);
+      showPull(dir, touchPull.amount / PULL_THRESHOLD_TOUCH, "Dra");
+    },
+    { passive: true }
+  );
+
+  function endTouchPull() {
+    if (!touchPull.active) return;
+    touchPull.active = false;
+    if (touchPull.dir && touchPull.amount >= PULL_THRESHOLD_TOUCH) {
+      turnBookPage(touchPull.dir, { fromPull: true });
+    } else if (touchPull.dir) {
+      releasePull();
+    }
+    touchPull.dir = 0;
+  }
+  liquidReader.addEventListener("touchend", endTouchPull, { passive: true });
+  liquidReader.addEventListener("touchcancel", () => {
+    touchPull.active = false;
+    touchPull.dir = 0;
+    releasePull();
+  }, { passive: true });
+
+  // Styreflate og musehjul
+  const wheelPull = { lastTime: 0, startedAtTop: false, startedAtBottom: false, pullY: 0, sumX: 0, sumY: 0, swallow: false, idleTimer: null };
+
+  liquidReader.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.ctrlKey) return; // knipezoom på styreflate
+      const now = performance.now();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? liquidReader.clientHeight : 1;
+      const dx = e.deltaX * unit;
+      const dy = e.deltaY * unit;
+      const newGesture = now - wheelPull.lastTime > WHEEL_GESTURE_GAP_MS;
+      wheelPull.lastTime = now;
+
+      if (newGesture) {
+        wheelPull.swallow = false;
+        wheelPull.pullY = 0;
+        wheelPull.sumX = 0;
+        wheelPull.sumY = 0;
+        wheelPull.startedAtTop = isScrolledToEnd(-1);
+        wheelPull.startedAtBottom = isScrolledToEnd(1);
+      }
+      // Etter et sideskift: svelg resten av bevegelsen (treghet) til det kommer en pause
+      if (wheelPull.swallow) return;
+
+      if (wheelPull.idleTimer) clearTimeout(wheelPull.idleTimer);
+      wheelPull.idleTimer = setTimeout(() => {
+        wheelPull.pullY = 0;
+        releasePull();
+      }, WHEEL_GESTURE_GAP_MS + 40);
+
+      // Sideveis sveip med to fingre på styreflaten
+      wheelPull.sumX += dx;
+      wheelPull.sumY += dy;
+      if (Math.abs(wheelPull.sumX) > 160 && Math.abs(wheelPull.sumX) > Math.abs(wheelPull.sumY) * 1.5) {
+        const dir = wheelPull.sumX > 0 ? 1 : -1;
+        wheelPull.swallow = true;
+        turnBookPage(dir);
+        return;
+      }
+
+      let dir = 0;
+      if (dy > 0 && wheelPull.startedAtBottom) dir = 1;
+      else if (dy < 0 && wheelPull.startedAtTop) dir = -1;
+      if (!dir || !canTurnBookPage(dir)) return;
+      wheelPull.pullY += Math.abs(dy);
+      if (wheelPull.pullY >= PULL_THRESHOLD_WHEEL) {
+        wheelPull.swallow = true;
+        wheelPull.pullY = 0;
+        turnBookPage(dir, { fromPull: true });
+        return;
+      }
+      showPull(dir, wheelPull.pullY / PULL_THRESHOLD_WHEEL, "Rull");
+    },
+    { passive: true }
+  );
+
+  // Sveip venstre/høyre og trykk for tidsstyrte piller
   let touchStartX = 0;
   let touchStartY = 0;
   let touchStartTime = 0;
@@ -5256,17 +5473,7 @@
       return;
     }
 
-    // 2. Vertikalt sveip når brukeren allerede er helt nederst eller øverst i leseflaten
-    if (absY >= 85 && absY > absX * 1.4 && dt < 750) {
-      if (dy < 0 && wasAtBottomOnTouchStart) {
-        turnBookPage(1);
-        return;
-      }
-      if (dy > 0 && wasAtTopOnTouchStart) {
-        turnBookPage(-1);
-        return;
-      }
-    }
+    // 2. Vertikal bladning (dra forbi slutten) håndteres av touch- og wheel-lytterne over
 
     // 3. Kort trykk på boksiden:
     // - Hvis Aa-skuffen er åpen og brukeren trykker på selve boksiden (utenom ord når LAB er åpen), lukk skuffen og pillene!
@@ -5311,10 +5518,21 @@
     }
     const tag = document.activeElement?.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (document.body.dataset.appScreen !== "reader") return;
     if (e.key === "ArrowRight") {
       if (turnBookPage(1)) e.preventDefault();
     } else if (e.key === "ArrowLeft") {
       if (turnBookPage(-1)) e.preventDefault();
+    } else if (e.key === " " || e.key === "PageDown" || e.key === "PageUp") {
+      // Mellomrom / PageDown: en skjerm videre, og ny side når siden er lest til slutt
+      if (tag === "BUTTON" && e.key === " ") return;
+      const dir = e.key === "PageUp" || (e.key === " " && e.shiftKey) ? -1 : 1;
+      e.preventDefault();
+      if (isScrolledToEnd(dir)) {
+        turnBookPage(dir, { fromPull: true });
+      } else {
+        liquidReader.scrollBy({ top: dir * liquidReader.clientHeight * 0.88, behavior: "smooth" });
+      }
     }
   });
 

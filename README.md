@@ -26,6 +26,8 @@ bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergr
 - **Readable reflow:** words are levelled against a locally fitted baseline, end-of-line hyphens are detected
   geometrically (including double blackletter hyphens) and stitched across line breaks, and no word tile is
   ever wider than the screen (WCAG 1.4.10 Reflow at 320 px).
+- **The page stays the unit:** scroll freely within a page; a new drag past its end (finger, trackpad or
+  mouse wheel) turns the page, with an indicator showing when to let go. Momentum never turns a page.
 - **One slider from the page to clean text:** from the original word images to vectorised, recoloured text
   (marching squares + Chaikin smoothing) that stays sharp at 300–400 %. Colour presets (paper, white, sepia,
   night), stroke weight and edge sharpness.
