@@ -4,6 +4,7 @@
 //   await D.waitLoad(15); D.show(0, 0, 1500, 900, 0.5);   // ordbokser + målt grunnlinje over sidebildet
 //   await D.bookStats([[urn, [10, 20]]]);   // linjer, ord, sammenføyninger, kantord per side
 //   D.hide();   // fjerner overlegget
+//   await D.regression();   // hele testsettet: NB-sider, manuskript, spaltedemo og test-PDF
 // Ikke en del av den publiserte appen (pages.yml kopierer ikke dev/).
 const SULT = "URN:NBN:no-nb_digibok_2015051929001";
 const P = () => window.__tilereflow;
@@ -217,4 +218,63 @@ export async function bookStats(books) {
     }
   }
   return out;
+}
+
+
+// Venter til en ny side er analysert (detectedWords byttes ut)
+async function waitForNewWords(before, check = () => true, tries = 80) {
+  for (let i = 0; i < tries; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const s = P().state;
+    if (s.detectedWords !== before && check(s)) break;
+  }
+  await new Promise((r) => setTimeout(r, 300));
+}
+
+function blockSummary() {
+  const s = P().state;
+  return {
+    blocks: (s.detectedTextBlocks || []).length,
+    lines: s.detectedLines.length,
+    words: s.detectedWords.length,
+    paragraphs: s.detectedParagraphCount,
+    joins: s.detectedHyphenJoinCount,
+  };
+}
+
+/**
+ * Regresjonstest for segmenteringen. Forventninger:
+ * - NB-boksider: blocks = 0 (ingen deling i spalter)
+ * - Wellcome-oppslaget: blocks = 2, ca. 50 linjer
+ * - Spaltedemoen: blocks = 2
+ * - Test-PDF (python3 dev/make-test-pdf.py tmp/test-twocol.pdf): flere blokker, joins > 0
+ */
+export async function regression() {
+  const out = {};
+  const nb = [
+    ["URN:NBN:no-nb_digibok_2015051929001", [12, 15, 40, 150]],
+    ["URN:NBN:no-nb_digibok_2013082608001", [20, 60]],
+    ["URN:NBN:no-nb_digibok_2006082300044", [12, 100]],
+    ["URN:NBN:no-nb_digibok_2017112348049", [40, 60]],
+  ];
+  for (const [urn, pages] of nb) {
+    for (const p of pages) {
+      await waitLoad(p, urn);
+      out[`nb ${urn.slice(-6)}:${p}`] = blockSummary();
+    }
+  }
+  let before = P().state.detectedWords;
+  P().openItem("wellcome-receipt-book");
+  await waitForNewWords(before, (s) => s.iiifBook?.title?.includes("Receipt") && P().sourceCanvas.width === 1200);
+  out.wellcome = blockSummary();
+  before = P().state.detectedWords;
+  P().openItem("demo-twocol");
+  await waitForNewWords(before);
+  out.twocolDemo = blockSummary();
+  before = P().state.detectedWords;
+  await P().openUrl("/tmp/test-twocol.pdf");
+  await waitForNewWords(before, (s) => s.iiifBook?.isPdf);
+  out.testPdf = blockSummary();
+  const nbSplit = Object.entries(out).filter(([k, v]) => k.startsWith("nb ") && v.blocks > 0).map(([k]) => k);
+  return { nbSplit, ...out };
 }

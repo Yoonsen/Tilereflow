@@ -1,5 +1,5 @@
 {
-  "version": "1.12.0",
-  "updatedAt": "2026-11-28T14:55:00+01:00",
-  "summary": "PDF-er kan nå leses: last opp en PDF eller lim inn en lenke, også vitenskapelige artikler med to spalter. Tittel og undertittel over spaltene holdes samlet, og orddeling sys sammen som i bøkene."
+  "version": "1.12.1",
+  "updatedAt": "2026-11-28T15:26:00+01:00",
+  "summary": "Færre «spøkelsesavsnitt»: når originalens linjeskift beholdes, får alle linjer nå plass (før ble de bredeste linjene brutt, så enkeltord sto alene), og nye avsnitt gjenkjennes ut fra avstanden mellom grunnlinjene. Spalter finnes også når tittel og forfatterliste står over spaltemellomrommet."
 }

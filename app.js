@@ -114,8 +114,7 @@
     edgeSoftness: 0,       // 0 = skarp vektorkant … 1 = myk kant
     medianLineHeight: 24,  // Median linjehøyde på siden (kildepiksler), brukes til kant-mykheten
     flowMode: "auto",      // 'auto' (Original bredde når plass -> fri flyt ved zoom) | 'liquid' | 'lines'
-    baseNaturalLineWordSum: 640, // 85-persentil summert ordbredde (uskalert) for en full boklinje
-    baseNaturalLineWordCount: 9, // Gjennomsnittlig antall ord i en full boklinje
+    lineWidthMetrics: [],  // Per linje: { wordSum (uskalert), count, indent } for «Auto»-linjebrytingen
     paperMedianLum: 220,   // Målt papirluminans (forhindrer at papir-korn tolkes som blekk på tittelsider)
     useAdaptiveShadow: true, // 2D Integral Image lokal skyggefjerning (fjerner bokrygg-skygge / ujevnt lys)
     mergeHyphens: true,    // Limer sammen orddeling ved linjeslutt (bok- + bad -> bokbad) i fri flyt
@@ -133,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.12.0";
+  const APP_VERSION = "1.12.1";
   const APP_RELEASE_SUMMARY =
-    "PDF-er kan nå leses: last opp en PDF eller lim inn en lenke, også vitenskapelige artikler med to spalter. Tittel og undertittel over spaltene holdes samlet, og orddeling sys sammen som i bøkene.";
+    "Færre «spøkelsesavsnitt»: når originalens linjeskift beholdes, får alle linjer nå plass (før ble de bredeste linjene brutt, så enkeltord sto alene), og nye avsnitt gjenkjennes ut fra avstanden mellom grunnlinjene. Spalter finnes også når tittel og forfatterliste står over spaltemellomrommet.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -2590,11 +2589,20 @@
         const prevBand = lineIdx > 0 ? validBands[lineIdx - 1] : null;
         const gapFromPrev = prevBand ? band.top - prevBand.bottom : 0;
 
+        // Linjens grunnlinje (median av ordenes målte grunnlinje), brukt til linjeavstand
+        const wordBaselines = lineWords
+          .map((w) => w.baselineLocal)
+          .filter((v) => typeof v === "number")
+          .sort((a, b) => a - b);
+        const lineBaseline = wordBaselines.length
+          ? wordBaselines[Math.floor(wordBaselines.length / 2)]
+          : absBottom - (absBottom - absTop) * 0.25;
         lines.push({
           lineIndex: lines.length,
           yTop: absTop,
           yBottom: absBottom,
           yCore,
+          baseline: lineBaseline,
           gapFromPrev,
           leftEdge: lineWords[0].x,
           rightEdge:
@@ -2636,14 +2644,24 @@
         paragraphCount++;
       }
 
+      // Typisk linjeavstand målt fra grunnlinje til grunnlinje. (Avstanden mellom linjebåndene
+      // varierer med opp- og nedstreker – en linje uten «g, p, j» ender høyere – og ga mange
+      // falske avsnitt, særlig i PDF-er med moderne sats.)
+      const pitches = [];
+      for (let i = 1; i < lines.length; i++) {
+        const d = lines[i].baseline - lines[i - 1].baseline;
+        if (d > 0) pitches.push(d);
+      }
+      const medianPitch = computeMedian(pitches) || medianLineHeight * 1.3;
+
       for (let i = 1; i < lines.length; i++) {
         const curr = lines[i];
         const prev = lines[i - 1];
 
         // Signal 1: Ekstra vertikal linjeavstand (moderne sats / luft mellom avsnitt)
+        const pitch = curr.baseline - prev.baseline;
         const hasVerticalGap =
-          curr.gapFromPrev >
-          Math.max(medianLineGap * 1.48, medianLineHeight * 0.46);
+          pitch > medianPitch * 1.35 && pitch - medianPitch > medianLineHeight * 0.3;
 
         // Signal 2: Første-linjes innrykk på nåværende linje (klassisk boksats som i Sult / Skram)
         const indentPx = curr.leftEdge - pageLeftMargin;
@@ -2724,6 +2742,12 @@
     // brett er en lang loddrett strek, mens venstremargen i tekst brytes av hver linjeavstand
     const colRun = new Uint32Array(W);
     const colMaxRun = new Uint32Array(W);
+    // Blekk per kolonne i 24 vannrette striper: en spalterenne er tom i de fleste stripene selv
+    // om en midtstilt tittel eller forfatterliste krysser den øverst på siden
+    const STRIPS = 24;
+    const stripH = Math.max(1, (yEnd - yStart) / STRIPS);
+    const stripInk = new Uint16Array(STRIPS * W);
+    const stripSampled = new Uint8Array(STRIPS);
     for (let y = yStart; y < yEnd; y += 2) {
       const off = y * W;
       let rowDarkCount = 0;
@@ -2736,8 +2760,12 @@
       // de gir alle kolonner blekk og skjuler de tomme margene langs ryggen
       if (rowDarkCount > W * 0.45) continue;
       sampled++;
+      const strip = Math.min(STRIPS - 1, Math.floor((y - yStart) / stripH));
+      stripSampled[strip] = 1;
+      const stripOff = strip * W;
       for (let x = 0; x < W; x++) {
         colInk[x] += rowInk[x];
+        if (rowInk[x] && stripInk[stripOff + x] < 65535) stripInk[stripOff + x]++;
         if (rowInk[x]) {
           colRun[x]++;
           if (colRun[x] > colMaxRun[x]) colMaxRun[x] = colRun[x];
@@ -2772,7 +2800,22 @@
     // En renne må være tom gjennom hele høyden, så den kan være smal (ryggen i et oppslag
     // er ofte bare ~8 px ved 1200 px bredde)
     const minSepW = Math.max(6, Math.round(W * 0.006));
-    const isSep = (x) => dens[x] > DARK || dens[x] < emptyLimit;
+    // Andel striper der kolonnen er tom (blant striper som ble samplet)
+    let stripCount = 0;
+    for (let k = 0; k < STRIPS; k++) stripCount += stripSampled[k];
+    const emptyStripFrac = new Float32Array(W);
+    for (let xx = 0; xx < W; xx++) {
+      let empty = 0;
+      for (let k = 0; k < STRIPS; k++) {
+        if (stripSampled[k] && stripInk[k * W + xx] === 0) empty++;
+      }
+      emptyStripFrac[xx] = empty / Math.max(1, stripCount);
+    }
+    const isSep = (xx) =>
+      dens[xx] > DARK ||
+      dens[xx] < emptyLimit ||
+      // Renne som krysses av en tittel/forfatterliste: tom i de fleste stripene og lav tetthet
+      (emptyStripFrac[xx] >= 0.7 && dens[xx] < medianTextDens * 0.35);
     const runs = [];
     let x = 0;
     while (x < W) {
@@ -2798,10 +2841,30 @@
     }
 
     const minBlockW = Math.max(80, Math.round(W * 0.18));
+    // Smale løp tett inntil en bred blokk (f.eks. en ujevn høyremarg som ble skilt ut) slås
+    // sammen med den, så ingen ord går tapt
+    const mergeDist = minSepW * 3;
+    for (let i = 0; i < runs.length; i++) {
+      const r = runs[i];
+      if (r.right - r.left + 1 >= minBlockW) continue;
+      const prev = runs[i - 1];
+      const next = runs[i + 1];
+      const prevWide = prev && prev.right - prev.left + 1 >= minBlockW && r.left - prev.right - 1 <= mergeDist;
+      const nextWide = next && next.right - next.left + 1 >= minBlockW && next.left - r.right - 1 <= mergeDist;
+      if (prevWide) {
+        prev.right = r.right;
+        runs.splice(i, 1);
+        i--;
+      } else if (nextWide) {
+        next.left = r.left;
+        runs.splice(i, 1);
+        i--;
+      }
+    }
     const blocks = runs.filter((r) => r.right - r.left + 1 >= minBlockW);
     if (blocks.length < 2) return null;
 
-    const columnRects = blocks.map((b) => {
+    const columnRects = blocks.map((b, bi) => {
       // Trim skygge langs kantene (bokrygg, sidekant): kolonner der selve papiret er tydelig
       // mørkere enn sidens papir, inntil 8 % av blokkbredden fra hver side. (Høy blekktetthet
       // alene er ikke nok: venstremargen i justert sats er også tett.)
@@ -2820,16 +2883,26 @@
       for (let x = b.right; x >= b.right - maxTrim; x--) {
         if (isShadow(x) || (x >= b.right - maxLineTrim && isEdgeLine(x))) br = x - 1;
       }
-      // Utvid litt utover i tomme marger (ikke inn i mørke striper), så ordstarter og
-      // -slutter med lite blekk ikke kuttes
+      // Utvid utover så all tekst på denne siden av rennen kommer med (ujevn høyremarg,
+      // ordstarter med lite blekk): mot en nabospalte til midten av mellomrommet, mot ytre
+      // marg inntil 2,5 % av bredden. Ikke inn i mørke striper, og ikke der skygge/kantstrek
+      // allerede er trimmet bort.
       const maxGrow = Math.round(W * 0.025);
+      const prevBlock = blocks[bi - 1];
+      const nextBlock = blocks[bi + 1];
+      const leftLimit = prevBlock
+        ? Math.ceil((prevBlock.right + b.left) / 2) + 1
+        : Math.max(0, b.left - maxGrow);
+      const rightLimit = nextBlock
+        ? Math.floor((b.right + nextBlock.left) / 2) - 1
+        : Math.min(W - 1, b.right + maxGrow);
       let left = bl;
       let right = br;
       if (bl === b.left) {
-        for (let k = 0; k < maxGrow && left > 0 && dens[left - 1] < emptyLimit; k++) left--;
+        while (left - 1 >= leftLimit && dens[left - 1] <= DARK && !isEdgeLine(left - 1)) left--;
       }
       if (br === b.right) {
-        for (let k = 0; k < maxGrow && right < W - 1 && dens[right + 1] < emptyLimit; k++) right++;
+        while (right + 1 <= rightLimit && dens[right + 1] <= DARK && !isEdgeLine(right + 1)) right++;
       }
       // Trim mørke rader (svart bakgrunn, kant) i topp og bunn av blokken
       const rowDark = (y) => {
@@ -3808,10 +3881,12 @@
       for (const word of line.words) {
         wordWidthSum += word.w;
       }
-      if (line.words.length >= 3) {
+      // Alle linjer måles (også korte), så spaltebredden i «Auto» rommer den bredeste linjen
+      if (line.words.length > 0) {
         lineMetrics.push({
           wordSum: wordWidthSum,
           count: line.words.length,
+          indent: Boolean(line.hasFirstLineIndent),
         });
       }
 
@@ -3911,16 +3986,10 @@
       }
     });
 
-    // Beregn 85-persentil linjebredde (en typisk full tekstlinje i originalboken)
-    if (lineMetrics.length > 0) {
-      lineMetrics.sort((a, b) => a.wordSum - b.wordSum);
-      const p85Idx = Math.min(
-        lineMetrics.length - 1,
-        Math.floor(lineMetrics.length * 0.85)
-      );
-      state.baseNaturalLineWordSum = lineMetrics[p85Idx].wordSum;
-      state.baseNaturalLineWordCount = Math.max(2, lineMetrics[p85Idx].count);
-    }
+    // Linjebreddene brukes av evaluateSmartLineFlow til å avgjøre om originalens linjeskift
+    // får plass. (Tidligere ble 85-persentilen brukt; da ble de 15 % bredeste linjene brutt, og
+    // siste ord ble stående alene på en egen rad – «spøkelsesavsnitt».)
+    state.lineWidthMetrics = lineMetrics;
 
     liquidReader.appendChild(fragment);
     evaluateSmartLineFlow();
@@ -4081,17 +4150,27 @@
   function evaluateSmartLineFlow() {
     if (!liquidReader) return;
     const wordGapPx = Math.round(8 * state.scaleFactor);
-    const naturalLinePx = Math.round(
-      state.baseNaturalLineWordSum * state.scaleFactor +
-        Math.max(0, state.baseNaturalLineWordCount - 1) * wordGapPx +
-        14
-    );
+    // Nødvendig bredde for den bredeste originallinjen: ordbredder + mellomrom + 2 px marg per
+    // ordbrikke + innrykk på første linje i avsnitt (samme mål som CSS-en bruker)
+    const tokenPadPx = 2;
+    const indentPx = wordGapPx * 2.35;
+    let widestLinePx = 0;
+    for (const m of state.lineWidthMetrics || []) {
+      const px =
+        m.wordSum * state.scaleFactor +
+        Math.max(0, m.count - 1) * wordGapPx +
+        m.count * tokenPadPx +
+        (m.indent ? indentPx : 0);
+      if (px > widestLinePx) widestLinePx = px;
+    }
+    const naturalLinePx = Math.ceil(widestLinePx || 640 * state.scaleFactor) + 8;
 
     liquidReader.style.setProperty("--natural-column-width", `${naturalLinePx}px`);
 
     const readerWidth = liquidReader.clientWidth || window.innerWidth;
     const minSidePadding = 44; // Minste samlede venstre+høyre marg
-    const availableWidth = Math.max(180, readerWidth - minSidePadding);
+    // 16 px slark for rullefelt (samme slark som i CSS-regelen for .preserve-original-lines)
+    const availableWidth = Math.max(180, readerWidth - minSidePadding - 16);
 
     let keepOriginalLines = false;
     if (state.flowMode === "lines") {
@@ -5213,6 +5292,8 @@
       rerun: runSegmentationAndRender,
       loadPage: (urn, idx) => handleIiifInput(urn, idx),
       openReader: () => openReaderScreen(),
+      openUrl: (url, idx = null) => handleIiifInput(url, idx),
+      openItem: (id) => openLibraryItem(libraryItemsById.get(id), { showReader: false }),
     };
   }
 

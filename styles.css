@@ -1186,7 +1186,7 @@ input[type="text"] {
   /* Sentrer den originale satsbredden pent på siden når det er ekstra plass til overs */
   padding-inline: max(
     clamp(1rem, 4vw, 3rem),
-    calc((100% - var(--natural-column-width, 48rem)) / 2)
+    calc((100% - var(--natural-column-width, 48rem) - 16px) / 2)
   );
 }
 

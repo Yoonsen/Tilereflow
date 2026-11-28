@@ -80,6 +80,13 @@ I stedet for tradisjonell panorering/zooming segmenterer appen tekstlinjer og en
 
 - [x] **v1.12.0 – PDF-støtte:** PDF-er åpnes fra fil, lenke eller `config.js` (`source.pdf`). pdf.js 4.10.38 (Mozilla, Apache-2.0) lastes ved behov fra jsDelivr; sidene tegnes i 1500 px bredde, caches (8 sider) og neste side forhåndstegnes. Blokkdeteksjon justert for født-digitale PDF-er: kantstrek krever langt loddrett løp (tett venstremarg i PDF ble før trimmet bort), rader over spaltene kan være lave (undertittel) og utvides til hele tekstlinjen, rader som berører sidekanten ignoreres, og tynne spalteskiver droppes. Testet med `dev/make-test-pdf.py`, Wellcome-oppslaget (52 linjer), spaltedemoen og NB-sider (ingen deles).
 
+- [x] **v1.12.1 – Spøkelsesavsnitt og spalter på førstesider:**
+  - «Auto»-linjebryting regner nødvendig bredde for hver originallinje (ordbredder, mellomrom, 2 px marg per brikke, innrykk) og bruker den bredeste. Før ble 85-persentilen brukt, og de bredeste linjene ble brutt så siste ord sto alene. 16 px slark for rullefelt i både beslutning og CSS.
+  - Avsnitt fra linjeavstand måles grunnlinje-til-grunnlinje (median av ordenes `baselineLocal`), ikke mellom linjebånd (som varierer med opp-/nedstreker). P06 s. 2: 45 → 32 avsnittsstarter av 93 linjer; resten er innrykk, viste formler og overskrifter.
+  - Spalterenner finnes også når en midtstilt tittel/forfatterliste krysser dem: kolonner som er tomme i ≥ 70 % av 24 vannrette striper og har lav tetthet regnes som renne. Blokker utvides til midten av rennen / 2,5 % ut i ytre marg (ujevn høyremarg ble kuttet), og smale løp inntil en blokk slås sammen med den.
+  - `dev/debug-console.js`: `regression()` kjører hele testsettet; feilsøkingskroken har `openUrl()` og `openItem()`.
+  - Testet: P06 (4 sider, alle 25 sammensydde ord på s. 3 ekte), test-PDF (4 sammenføyninger), Wellcome (52 linjer), NB-sider (ingen deles).
+
 ### 🚧 Pågår
 _(Ingenting akkurat nå. Skriv mål, hva som er prøvd, testsider og neste steg her når du starter på noe.)_
 
@@ -89,6 +96,7 @@ Kjente svakheter å se på:
 - Håndskrift med skrå/bøyde linjer gir fragmenter (linjer søkes vannrett i hele blokken). Mulig løsning: linjesøk i vertikale striper som kobles sammen, eller skjevhet per blokk.
 - XY-cut: overskrift over to spalter deles hvis ordmellomrommet i overskriften faller i spaltemellomrommet (f.eks. «Norsk Folkeblad»-demoen).
 - Orddeling sys ikke sammen på tvers av spalter/sider.
+- PDF: brøker i viste formler (teller over nevner) kan deles over to rader.
 - PDF: figurer og tabeller blir ikke bevart som bildebrikker (svært høye bånd forkastes av linjesøket). Fotnoter og løpende topptekst behandles som vanlig tekst.
 - Stor initial (som «D» i Sult s. 12) blir delt over to linjer.
 - I `continuous-liquid-flow` får sammensydde ord fra kursiv småsats av og til et lite mellomrom før andre del (f.eks. «theater historie», bok …300044 s. 100).

@@ -63,12 +63,14 @@ Open `http://127.0.0.1:8123/`. Verify changes manually in the browser:
 - Check the browser console for errors.
 
 Segmentation changes must be tried on several pages (title page, dense type, page with an illustration),
-because adjusting one threshold often moves an error somewhere else.
+because adjusting one threshold often moves an error somewhere else. Run `await D.regression()` (see below)
+before and after: `nbSplit` must stay empty, the Wellcome opening should have two blocks and about 50 lines,
+and the test PDF should have several blocks and stitched hyphens.
 
 ### Debugging in the console
 
 With `?debug` in the URL (e.g. `http://127.0.0.1:8123/?debug`) the app exposes `window.__tilereflow`
-(`state`, `sourceCanvas`, `rerun()`, `loadPage(urn, pageIndex)`, `openReader()`). The helpers in
+(`state`, `sourceCanvas`, `rerun()`, `loadPage(urn, pageIndex)`, `openUrl(url)`, `openItem(id)`, `openReader()`). The helpers in
 `dev/debug-console.js` build on it:
 
 ```js
@@ -77,6 +79,7 @@ await D.merged([12, 13, 14, 15, 16]);               // all stitched hyphenated w
 await D.waitLoad(15); D.show(0, 0, 1500, 900, 0.5); // word boxes, hyphen boxes and measured baseline
 await D.bookStats([["URN:NBN:no-nb_digibok_2017112348049", [40, 60]]]); // numbers per page
 D.measure();                                        // baseline alignment at line breaks on the current page
+await D.regression();                               // whole test set: NB pages, manuscript, column demo, test PDF
 ```
 
 The browser caches `app.js?v=N`. After a change: `await fetch('app.js?v=N', {cache: 'reload'})` and reload.
