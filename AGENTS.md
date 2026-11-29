@@ -105,7 +105,8 @@ split into several blocks (`state.detectedTextBlocks` must be empty).
 The app is meant to let another institution or research project make its own variant quickly, for example
 with its own AI agent. Common recipes:
 
-- **Your own shelf / collection:** edit `shelves` in `config.js`. Each item has `id`, `title`, `author`, `tag`,
+- **Your own shelf / collection:** edit `shelves` in `config.js`. A shelf with `hidden: true` is not shown,
+  but its items can still be opened by id (`startItem`, the dev tools). Each item has `id`, `title`, `author`, `tag`,
   `note`, optionally `cover` (image URL) or `glyph`, `startPage` (0-based) and one `source`:
   `{ nbUrn }`, `{ manifest }` (IIIF Presentation 2 or 3), `{ pdf }`, `{ image }` or `{ synthetic }`.
 - **PDFs:** users can upload a PDF or paste a link; a shelf item can use `source.pdf`. A PDF by URL needs a

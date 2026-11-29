@@ -4,6 +4,8 @@
  * Dette er filen du (eller agenten din) endrer for å lage en egen variant av appen:
  * navn, startbok, standardutseende og hvilke bøker/manuskripter som vises i biblioteket.
  * Alt her er vanlige data; app.js leser dem ved oppstart. Felt som utelates får standardverdier.
+ * En hylle med `hidden: true` vises ikke i biblioteket, men elementene kan fortsatt åpnes med id
+ * (startItem, feilsøkingsverktøyene i dev/).
  *
  * Kilder (`source`) for et hylleelement – bruk ett av disse:
  *   { nbUrn: "URN:NBN:no-nb_digibok_..." }   Nasjonalbiblioteket (katalog-API + IIIF)
@@ -40,7 +42,7 @@ window.PIXEL_REFLOW_CONFIG = {
 
   shelves: [
     {
-      title: "Bøker",
+      title: "Prøv en bok",
       items: [
         {
           id: "nb-sult",
@@ -63,26 +65,6 @@ window.PIXEL_REFLOW_CONFIG = {
           cover: "https://www.nb.no/services/image/resolver/URN:NBN:no-nb_digibok_2013082608001_0005/full/0,220/0/native.jpg",
         },
         {
-          id: "nb-sommer",
-          title: "Sommer : smaa fortællinger",
-          author: "Amalie Skram",
-          tag: "IIIF • 1899",
-          note: "København 1899 (165 s.)",
-          source: { nbUrn: "URN:NBN:no-nb_digibok_2009042312002" },
-          startPage: 10,
-          cover: "https://www.nb.no/services/image/resolver/URN:NBN:no-nb_digibok_2009042312002_0007/full/0,220/0/native.jpg",
-        },
-        {
-          id: "nb-ibsen-jaeger",
-          title: "Henrik Ibsen og hans Værker",
-          author: "Henrik Jæger",
-          tag: "IIIF • 1892",
-          note: "København 1892 (473 s.)",
-          source: { nbUrn: "URN:NBN:no-nb_digibok_2006082300044" },
-          startPage: 12,
-          cover: "https://www.nb.no/services/image/resolver/URN:NBN:no-nb_digibok_2006082300044_0005/full/0,220/0/native.jpg",
-        },
-        {
           id: "nb-landmandsbog",
           title: "Norsk Landmandsbog",
           author: "P. Chr. Asbjørnsen",
@@ -96,6 +78,7 @@ window.PIXEL_REFLOW_CONFIG = {
     },
     {
       title: "Håndskrift",
+      hidden: true, // brukes av dev/debug-console.js (regression); sett til false for å vise hylla
       hint: "Fra Wellcome Collection via IIIF",
       items: [
         {
@@ -112,6 +95,7 @@ window.PIXEL_REFLOW_CONFIG = {
     },
     {
       title: "Testsider",
+      hidden: true, // brukes av dev/debug-console.js (regression); sett til false for å vise hylla
       hint: "Innebygd, virker uten nett",
       items: [
         {
@@ -140,6 +124,32 @@ window.PIXEL_REFLOW_CONFIG = {
           note: "To spalter",
           source: { synthetic: "synthetic-twocol" },
           glyph: "📰",
+        },
+      ],
+    },
+    {
+      title: "Flere bøker",
+      hidden: true,
+      items: [
+        {
+          id: "nb-sommer",
+          title: "Sommer : smaa fortællinger",
+          author: "Amalie Skram",
+          tag: "IIIF • 1899",
+          note: "København 1899 (165 s.)",
+          source: { nbUrn: "URN:NBN:no-nb_digibok_2009042312002" },
+          startPage: 10,
+          cover: "https://www.nb.no/services/image/resolver/URN:NBN:no-nb_digibok_2009042312002_0007/full/0,220/0/native.jpg",
+        },
+        {
+          id: "nb-ibsen-jaeger",
+          title: "Henrik Ibsen og hans Værker",
+          author: "Henrik Jæger",
+          tag: "IIIF • 1892",
+          note: "København 1892 (473 s.)",
+          source: { nbUrn: "URN:NBN:no-nb_digibok_2006082300044" },
+          startPage: 12,
+          cover: "https://www.nb.no/services/image/resolver/URN:NBN:no-nb_digibok_2006082300044_0005/full/0,220/0/native.jpg",
         },
       ],
     },

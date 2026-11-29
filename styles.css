@@ -1775,11 +1775,57 @@ input[type="text"] {
   border-radius: 2px;
 }
 
-.empty-state-msg {
-  padding: 2rem;
-  text-align: center;
-  color: var(--text-muted);
+/* Side uten tekst: blank side eller illustrasjon */
+.page-without-text {
   inline-size: 100%;
+  min-block-size: 60dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  text-align: center;
+  color: inherit;
+}
+
+.page-without-text-title {
+  font-size: 1.15rem;
+  font-weight: 650;
+  opacity: 0.55;
+  letter-spacing: 0.02em;
+}
+
+.page-without-text-hint {
+  font-size: 0.9rem;
+  opacity: 0.45;
+}
+
+.page-without-text-image {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 78dvh;
+  inline-size: auto;
+  block-size: auto;
+  border-radius: 0.3rem;
+}
+
+.page-without-text-next {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  margin-block-start: 0.4rem;
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background-color: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.page-without-text-next:hover,
+.page-without-text-next:focus-visible {
+  opacity: 1;
 }
 
 /* ==========================================================================

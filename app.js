@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.15.0";
+  const APP_VERSION = "1.15.1";
   const APP_RELEASE_SUMMARY =
-    "Ny forside: tre knapper for å søke i biblioteket, åpne en lenke eller åpne en fil, og søketreffene vises i et eget vindu. Leselisten husker det du har lest, med siden du var på og utseendet du valgte for hver bok; det du leste sist ligger øverst. Lokale PDF-er og bilder kan åpnes igjen fra leselisten.";
+    "Sider uten tekst viser nå «Blank side» med en knapp til neste side, og sider med bilde men uten tekst vises som bilde. Biblioteket er trimmet til tre bøker å prøve; resten finner du med søket.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -3968,6 +3968,83 @@
     return stack;
   }
 
+  /**
+   * Side uten ord: blank side (vanlig mellom kapitler og på forsatsblad) eller en illustrasjon.
+   * Blanke sider får en rolig melding; sider med blekk men uten tekstlinjer vises som bilde.
+   * Vi blar ikke automatisk videre, så leseren alltid vet hvor i boka hen er.
+   */
+  function renderPageWithoutText() {
+    const w = sourceCanvas.width;
+    const h = sourceCanvas.height;
+    let inkShare = 0;
+    if (w && h) {
+      // Andel mørke piksler i et nedskalert bilde av midten av siden (kanter og skygge utenfor)
+      const sw = 160;
+      const sh = Math.max(1, Math.round((sw * h) / w));
+      const probe = document.createElement("canvas");
+      probe.width = sw;
+      probe.height = sh;
+      const pctx = probe.getContext("2d", { willReadFrequently: true });
+      pctx.drawImage(sourceCanvas, 0, 0, sw, sh);
+      const data = pctx.getImageData(0, 0, sw, sh).data;
+      const lum = new Uint8Array(sw * sh);
+      let sum = 0;
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        lum[p] = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+        sum += lum[p];
+      }
+      const mean = sum / lum.length;
+      let dark = 0;
+      let total = 0;
+      for (let y = Math.round(sh * 0.08); y < sh * 0.92; y++) {
+        for (let x = Math.round(sw * 0.08); x < sw * 0.92; x++) {
+          total++;
+          if (lum[y * sw + x] < mean - 55) dark++;
+        }
+      }
+      inkShare = total ? dark / total : 0;
+    }
+
+    const box = document.createElement("div");
+    box.className = "page-without-text";
+    const canTurn = canTurnBookPage(1);
+    if (inkShare > 0.01) {
+      // Illustrasjon, kart, tabell o.l.: vis siden som bilde
+      const img = document.createElement("canvas");
+      const scale = Math.min(1, 1400 / Math.max(1, w));
+      img.width = Math.round(w * scale);
+      img.height = Math.round(h * scale);
+      img.getContext("2d").drawImage(sourceCanvas, 0, 0, img.width, img.height);
+      img.className = "page-without-text-image";
+      img.setAttribute("role", "img");
+      img.setAttribute("aria-label", "Side uten tekstlinjer, vist som bilde");
+      box.appendChild(img);
+    } else {
+      const title = document.createElement("p");
+      title.className = "page-without-text-title";
+      title.textContent = "Blank side";
+      box.appendChild(title);
+      if (canTurn) {
+        const hint = document.createElement("p");
+        hint.className = "page-without-text-hint";
+        hint.textContent = "Bla videre for neste side";
+        box.appendChild(hint);
+      }
+    }
+    if (canTurn) {
+      const next = document.createElement("button");
+      next.type = "button";
+      next.className = "page-without-text-next";
+      next.textContent = "Neste side →";
+      next.addEventListener("click", (e) => {
+        e.stopPropagation();
+        turnBookPage(1);
+      });
+      box.appendChild(next);
+    }
+    liquidReader.appendChild(box);
+  }
+
   function renderLiquidWords(inkThreshold) {
     const t0 = performance.now();
     liquidReader.innerHTML = "";
@@ -3976,11 +4053,7 @@
     updateReaderSpacingVariables();
 
     if (state.detectedWords.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "empty-state-msg";
-      empty.textContent =
-        "Ingen tydelige ord funnet i utsnittet. Prøv å justere Blekk-terskel eller velg et annet område.";
-      liquidReader.appendChild(empty);
+      renderPageWithoutText();
       tracePerfPill.textContent = "0 ms";
       return;
     }
@@ -5509,6 +5582,10 @@
     if (!host) return;
     host.innerHTML = "";
     (APP_CONFIG.shelves || []).forEach((shelf, shelfIdx) => {
+      if (shelf.hidden) {
+        (shelf.items || []).forEach((item) => item.id && libraryItemsById.set(item.id, item));
+        return;
+      }
       const section = document.createElement("section");
       section.className = "library-section";
       const headingId = `shelf-heading-${shelfIdx}`;

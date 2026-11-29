@@ -1,5 +1,5 @@
 {
-  "version": "1.15.0",
-  "updatedAt": "2026-11-29T11:30:00+01:00",
-  "summary": "Ny forside: tre knapper for å søke i biblioteket, åpne en lenke eller åpne en fil, og søketreffene vises i et eget vindu. Leselisten husker det du har lest, med siden du var på og utseendet du valgte for hver bok; det du leste sist ligger øverst. Lokale PDF-er og bilder kan åpnes igjen fra leselisten."
+  "version": "1.15.1",
+  "updatedAt": "2026-11-30T10:30:00+01:00",
+  "summary": "Sider uten tekst viser nå «Blank side» med en knapp til neste side, og sider med bilde men uten tekst vises som bilde. Biblioteket er trimmet til tre bøker å prøve; resten finner du med søket."
 }
