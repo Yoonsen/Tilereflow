@@ -26,6 +26,9 @@ bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergr
 - **Readable reflow:** words are levelled against a locally fitted baseline, end-of-line hyphens are detected
   geometrically (including double blackletter hyphens) and stitched across line breaks, and no word tile is
   ever wider than the screen (WCAG 1.4.10 Reflow at 320 px).
+- **A reading list that remembers:** the last-read item on top, with page and appearance remembered per
+  book (an 18th-century blackletter book and a 2001 paperback rarely want the same settings). Local PDFs and
+  images are kept in the browser (IndexedDB) so they can be reopened. Nothing leaves the browser.
 - **The page stays the unit:** scroll freely within a page; a new drag past its end (finger, trackpad or
   mouse wheel) turns the page, with an indicator showing when to let go. Momentum never turns a page.
 - **One slider from the page to clean text:** from the original word images to vectorised, recoloured text

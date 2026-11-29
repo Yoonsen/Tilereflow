@@ -1,5 +1,5 @@
 {
-  "version": "1.14.0",
-  "updatedAt": "2026-11-28T17:40:00+01:00",
-  "summary": "Bla om ved å dra forbi slutten av siden: rullingen stopper nederst, og et nytt drag (finger, styreflate eller musehjul) blar til neste side, med en indikator som viser når du kan slippe. Mellomrom og PageDown blar også. Ordene får ikke lenger ramme når du peker eller trykker på dem."
+  "version": "1.15.0",
+  "updatedAt": "2026-11-29T11:30:00+01:00",
+  "summary": "Ny forside: tre knapper for å søke i biblioteket, åpne en lenke eller åpne en fil, og søketreffene vises i et eget vindu. Leselisten husker det du har lest, med siden du var på og utseendet du valgte for hver bok; det du leste sist ligger øverst. Lokale PDF-er og bilder kan åpnes igjen fra leselisten."
 }

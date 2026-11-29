@@ -8,7 +8,7 @@
   <title>Tilereflow — Bibliotek &amp; Leseflate uten OCR</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=30" />
+  <link rel="stylesheet" href="styles.css?v=32" />
 </head>
 <body data-app-screen="library">
   <!-- Hvitbalanse for originalutklipp (stigningene settes fra app.js ut fra målt papirfarge) -->
@@ -52,43 +52,34 @@
         </div>
       </div>
 
-      <button type="button" id="resume-reading-btn" class="primary-btn resume-btn">
-        📖 Fortsett å lese: <span id="resume-book-title">Sult (1890)</span> →
-      </button>
     </header>
 
     <main class="library-main">
-      <!-- ÅPNE: søk i nettbiblioteket, lim inn lenke, egen fil -->
-      <section class="open-grid" aria-label="Åpne en tekst">
-        <div class="open-tile" id="nb-search-section">
-          <h2 id="nb-search-heading"><span aria-hidden="true">🔎</span> Søk i nettbiblioteket</h2>
-          <form id="nb-search-form" class="open-form">
-            <input type="search" id="nb-search-input" placeholder="Forfatter eller tittel" aria-labelledby="nb-search-heading" />
-            <button type="submit" class="primary-btn">Søk</button>
-          </form>
-          <p class="open-hint">Frie bøker og Bokhylla fra NB.no</p>
-        </div>
+      <!-- ÅPNE: tre knapper; søk og lenke har hvert sitt vindu, fil åpner filvelgeren direkte -->
+      <nav class="open-pills" aria-label="Åpne en tekst">
+        <button type="button" class="open-pill" id="open-search-dialog-btn" aria-haspopup="dialog">
+          <span class="open-pill-icon" aria-hidden="true">🔎</span>
+          <span class="open-pill-text"><strong>Søk i biblioteket</strong><small>Bøker fra NB.no</small></span>
+        </button>
+        <button type="button" class="open-pill" id="open-link-dialog-btn" aria-haspopup="dialog">
+          <span class="open-pill-icon" aria-hidden="true">🔗</span>
+          <span class="open-pill-text"><strong>Åpne lenke</strong><small>NB.no, IIIF eller PDF</small></span>
+        </button>
+        <label class="open-pill" for="file-input">
+          <span class="open-pill-icon" aria-hidden="true">📄</span>
+          <span class="open-pill-text"><strong>Åpne fil</strong><small>PDF, PNG, JPG</small></span>
+          <input type="file" id="file-input" accept="image/*,application/pdf,.pdf" />
+        </label>
+      </nav>
 
-        <div class="open-tile">
-          <h2 id="iiif-heading"><span aria-hidden="true">🔗</span> Lim inn lenke</h2>
-          <form id="iiif-form" class="open-form">
-            <input type="text" id="iiif-url-input" placeholder="https://…" aria-labelledby="iiif-heading" required />
-            <button type="submit" class="primary-btn">Åpne</button>
-          </form>
-          <p class="open-hint">NB.no, IIIF-manifest eller PDF</p>
+      <!-- LESELISTEN: det du har lest sist (lagres bare i denne nettleseren); bygges i app.js -->
+      <section class="library-section reading-list-section" id="reading-list-section" aria-labelledby="reading-list-heading" hidden>
+        <div class="section-header-row">
+          <h2 id="reading-list-heading">Leselisten</h2>
         </div>
-
-        <div class="open-tile">
-          <h2><span aria-hidden="true">📄</span> Egen fil</h2>
-          <label class="file-upload-btn" for="file-input">
-            <span>Velg fil eller ta bilde</span>
-            <input type="file" id="file-input" accept="image/*,application/pdf,.pdf" />
-          </label>
-          <p class="open-hint">PDF, PNG, JPG · eller lim inn med <kbd>⌘V</kbd></p>
-        </div>
+        <div id="reading-list-current"></div>
+        <ul id="reading-list" class="reading-list"></ul>
       </section>
-
-      <div id="nb-search-results" class="book-grid search-results" hidden aria-live="polite"></div>
 
       <!-- BOKHYLLER: bygges fra config.js (window.PIXEL_REFLOW_CONFIG.shelves) -->
       <div id="library-shelves"></div>
@@ -104,6 +95,40 @@
       </section>
     </main>
   </div>
+
+  <!-- VINDU: SØK I NETTBIBLIOTEKET (treffene ligger i vinduet) -->
+  <dialog id="search-dialog" class="open-dialog" aria-labelledby="nb-search-heading">
+    <div class="open-dialog-header">
+      <h2 id="nb-search-heading">Søk i biblioteket</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog aria-label="Lukk">✕</button>
+    </div>
+    <form id="nb-search-form" class="open-form">
+      <input type="search" id="nb-search-input" placeholder="Forfatter eller tittel" aria-label="Forfatter eller tittel" />
+      <button type="submit" class="primary-btn">Søk</button>
+    </form>
+    <p class="open-hint">Frie bøker og Bokhylla-bøker fra Nasjonalbiblioteket</p>
+    <div id="nb-search-results" class="book-grid dialog-results" aria-live="polite"></div>
+  </dialog>
+
+  <!-- VINDU: ÅPNE LENKE -->
+  <dialog id="link-dialog" class="open-dialog" aria-labelledby="iiif-heading">
+    <div class="open-dialog-header">
+      <h2 id="iiif-heading">Åpne lenke</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog aria-label="Lukk">✕</button>
+    </div>
+    <form id="iiif-form" class="open-form">
+      <input type="text" id="iiif-url-input" placeholder="https://…" aria-label="Lenke" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" required />
+      <button type="submit" class="primary-btn">Åpne</button>
+    </form>
+    <p class="open-hint">Virker med:</p>
+    <ul class="link-examples">
+      <li><button type="button" class="link-example" data-url="https://www.nb.no/items/URN:NBN:no-nb_digibok_2013082608001">
+        <strong>NB.no-lenke</strong><span>nb.no/items/URN:NBN:no-nb_digibok_…</span></button></li>
+      <li><button type="button" class="link-example" data-url="https://iiif.wellcomecollection.org/presentation/v3/b19336378">
+        <strong>IIIF-manifest</strong><span>fra et hvilket som helst bibliotek eller arkiv</span></button></li>
+      <li><div class="link-example is-static"><strong>PDF</strong><span>lenke som slutter på .pdf (serveren må tillate det)</span></div></li>
+    </ul>
+  </dialog>
 
   <!-- ========================================================================
        DEL 2: DEDIKERT BOKLESER (100% skjermflate + tidsstyrte piller ved trykk)
@@ -399,7 +424,7 @@
     <button type="button" id="zen-split-btn" hidden></button>
   </div>
 
-  <script src="config.js?v=30" defer></script>
-  <script src="app.js?v=30" defer></script>
+  <script src="config.js?v=32" defer></script>
+  <script src="app.js?v=32" defer></script>
 </body>
 </html>

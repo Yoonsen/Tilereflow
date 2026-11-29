@@ -40,10 +40,15 @@ Sections in `app.js` (find them with `grep -n '^  // [0-9]\.' app.js`):
 5. Word rendering and vector tracing (`drawWordTokenCanvas`, `traceMode`)
 6. Interactive crop selection
 7. Event listeners
-8. Library (built from `config.js`) and full-screen reader
+8. Library (built from `config.js`) and full-screen reader; 8b. reading list (`openDocument`, the single
+   entry point for opening anything; `onDocumentPageRendered`; per-book appearance), the open dialogs and
+   local files in IndexedDB
 9. Update banner (`APP_VERSION`, `version.json`)
 
-Shared state lives in the `state` object near the top of `app.js`.
+Shared state lives in the `state` object near the top of `app.js`. Browser storage: `tilereflow_appearance`
+(last-used appearance), `tilereflow_reading_list` (reading list with page and appearance per item),
+`tilereflow_seen_version`, and the IndexedDB database `tilereflow` (store `files`) for local files. All of it
+stays in the reader's browser.
 
 ## Running and testing
 
@@ -110,7 +115,9 @@ with its own AI agent. Common recipes:
   `curl -H 'Origin: http://localhost' -D - <url>`), and the licence must permit the use. Image services on
   Image API 1 and NB get `native.jpg`, others `default.jpg` (`extractCanvasImage` in `app.js`).
 - **Start item and default appearance:** `startItem` and `appearance` in `config.js` (a reader's saved
-  choices take precedence).
+  choices take precedence; `startItem` is only preloaded while the reading list is empty).
+- **Opening something from new code:** call `openDocument(source, meta, { pageIndex, showReader })` rather
+  than the loaders directly, so the reading list, page memory and per-book appearance keep working.
 - **No NB search:** `nbSearch: false`.
 - **Name and subtitle:** `app.title` and `app.subtitle` (the tab title follows).
 - **Interface language:** UI text is Norwegian, in `index.html` and as strings in `app.js`.

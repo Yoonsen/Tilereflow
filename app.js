@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.14.0";
+  const APP_VERSION = "1.15.0";
   const APP_RELEASE_SUMMARY =
-    "Bla om ved å dra forbi slutten av siden: rullingen stopper nederst, og et nytt drag (finger, styreflate eller musehjul) blar til neste side, med en indikator som viser når du kan slippe. Mellomrom og PageDown blar også. Ordene får ikke lenger ramme når du peker eller trykker på dem.";
+    "Ny forside: tre knapper for å søke i biblioteket, åpne en lenke eller åpne en fil, og søketreffene vises i et eget vindu. Leselisten husker det du har lest, med siden du var på og utseendet du valgte for hver bok; det du leste sist ligger øverst. Lokale PDF-er og bilder kan åpnes igjen fra leselisten.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -352,6 +352,7 @@
     resetCropBtn.disabled = !state.cropRect;
 
     ingestCanvasSource();
+    onDocumentPageRendered();
   }
 
   function drawSlightlyAgedLine(ctx, text, x, y) {
@@ -488,6 +489,7 @@
       resetCropBtn.disabled = true;
     }
     ingestCanvasSource();
+    onDocumentPageRendered();
     liquidReader.scrollTop = 0;
     if (state.scrollToEndOnNextPage) {
       // Blad bakover ved å dra forbi toppen: start nederst på forrige side, som i en lang rull
@@ -685,8 +687,11 @@
       return;
     }
 
-    // 3. Dersom URLen peker direkte på et IIIF-manifest
-    if (trimmed.includes("/manifest") || trimmed.endsWith(".json")) {
+    // 3. IIIF-manifest: «manifest», «/presentation/» eller .json i adressen, eller en adresse som
+    //    ikke ser ut som et bilde (IIIF Image API-utsnitt har /full/, bilder har filendelse)
+    const looksLikeImage =
+      /\/full\/|\/max\/|\.(jpe?g|png|gif|webp|tiff?|avif)([?#]|$)/i.test(trimmed) || trimmed.startsWith("blob:");
+    if (/manifest|\/presentation\/|\.json([?#]|$)/i.test(trimmed) || !looksLikeImage) {
       await loadIiifManifestUrl(trimmed, initialPageIndex);
       return;
     }
@@ -894,7 +899,6 @@
 
   function renderIiifBookNavigator() {
     const readerViewEl = document.getElementById("reader-view");
-    const resumeTitleEl = document.getElementById("resume-book-title");
     if (!state.iiifBook) {
       iiifBookBar.setAttribute("hidden", "");
       if (readerViewEl) readerViewEl.classList.add("no-book-pager");
@@ -902,7 +906,6 @@
     }
 
     if (readerViewEl) readerViewEl.classList.remove("no-book-pager");
-    if (resumeTitleEl) resumeTitleEl.textContent = state.iiifBook.title;
     iiifBookBar.removeAttribute("hidden");
     bookTitleLabel.textContent = state.iiifBook.title;
     bookAccessLabel.textContent = `${state.iiifBook.accessText} • ${state.iiifBook.pages.length} sider`;
@@ -4173,21 +4176,27 @@
 
   const APPEARANCE_STORAGE_KEY = "tilereflow_appearance";
 
+  function currentAppearance() {
+    return {
+      scale: state.scaleFactor,
+      cleanMix: state.cleanMix,
+      palette: state.palette,
+      strokeOffset: state.strokeOffset,
+      edgeSoftness: state.edgeSoftness,
+      lineGap: state.lineGapMultiplier,
+    };
+  }
+
+  /** Lagrer utseendet som «sist brukte» og på boka som er åpen (innstillinger per bok). */
   function saveAppearanceSettings() {
+    const values = currentAppearance();
     try {
-      localStorage.setItem(
-        APPEARANCE_STORAGE_KEY,
-        JSON.stringify({
-          scale: state.scaleFactor,
-          cleanMix: state.cleanMix,
-          palette: state.palette,
-          strokeOffset: state.strokeOffset,
-          edgeSoftness: state.edgeSoftness,
-          lineGap: state.lineGapMultiplier,
-        })
-      );
+      localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(values));
     } catch (err) {
       // Privat modus / blokkert lagring: innstillingene gjelder bare denne økten
+    }
+    if (typeof updateCurrentReadingEntry === "function") {
+      updateCurrentReadingEntry({ appearance: values });
     }
   }
 
@@ -4589,46 +4598,39 @@
 
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
-      const resumeTitleEl = document.getElementById("resume-book-title");
-      if (resumeTitleEl) resumeTitleEl.textContent = file.name;
-      openReaderScreen();
-      file
-        .arrayBuffer()
-        .then((data) => openPdfDocument({ data }, file.name.replace(/\.pdf$/i, "")))
-        .catch((err) => {
-          statsBar.innerHTML = `<span class="stat-chip" style="color: var(--accent-warm)">Kunne ikke lese filen (${err?.message || err}).</span>`;
-        });
-      return;
-    }
-    state.iiifBook = null;
-    renderIiifBookNavigator();
-    const resumeTitleEl = document.getElementById("resume-book-title");
-    if (resumeTitleEl) resumeTitleEl.textContent = file.name || "Opplastet bilde";
-    const objectUrl = URL.createObjectURL(file);
-    openReaderScreen();
-    loadExternalImageUrl(objectUrl, false);
+    e.target.value = ""; // samme fil kan velges på nytt
+    if (file) openLocalFile(file);
   });
 
   // Lim inn bilde direkte med Ctrl+V / Cmd+V
   window.addEventListener("paste", (e) => {
+    const target = e.target;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     for (const item of items) {
       if (item.type.startsWith("image/")) {
         const file = item.getAsFile();
         if (file) {
-          state.iiifBook = null;
-          renderIiifBookNavigator();
-          const resumeTitleEl = document.getElementById("resume-book-title");
-          if (resumeTitleEl) resumeTitleEl.textContent = "Innlimt skjermbilde";
-          const objectUrl = URL.createObjectURL(file);
-          openReaderScreen();
-          loadExternalImageUrl(objectUrl, false);
+          openLocalFile(file, { title: "Innlimt skjermbilde" });
           break;
         }
       }
+    }
+  });
+
+  // Slipp en fil hvor som helst i biblioteket (PC)
+  window.addEventListener("dragover", (e) => {
+    if (document.body.dataset.appScreen !== "library") return;
+    if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault();
+  });
+  window.addEventListener("drop", (e) => {
+    if (document.body.dataset.appScreen !== "library") return;
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    e.preventDefault();
+    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name) || file.type.startsWith("image/")) {
+      openLocalFile(file);
     }
   });
 
@@ -4648,8 +4650,11 @@
 
   iiifForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    openReaderScreen();
-    handleIiifInput(iiifUrlInput.value);
+    const link = iiifUrlInput.value.trim();
+    if (!link) return;
+    iiifForm.closest("dialog")?.close();
+    iiifUrlInput.value = "";
+    openDocument({ link });
   });
 
   showBoxesToggle.addEventListener("change", () => {
@@ -4828,7 +4833,6 @@
   // =========================================================================
 
   const readerView = document.getElementById("reader-view");
-  const resumeReadingBtn = document.getElementById("resume-reading-btn");
   const backToLibraryBtn = document.getElementById("back-to-library-btn");
   const openAaSheetBtn = document.getElementById("open-aa-sheet-btn");
   const closeAaSheetBtn = document.getElementById("close-aa-sheet-btn");
@@ -4899,9 +4903,6 @@
     document.body.dataset.appScreen = "library";
   }
 
-  if (resumeReadingBtn) {
-    resumeReadingBtn.addEventListener("click", () => openReaderScreen());
-  }
   if (backToLibraryBtn) {
     backToLibraryBtn.addEventListener("click", () => openLibraryScreen());
   }
@@ -4960,56 +4961,502 @@
     });
   });
 
-  // Koble bokkortene i Biblioteket til å åpne valgt bok direkte i Leseren
-  function bindBookCards(container) {
-    if (!container) return;
-    container.querySelectorAll(".book-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const urn = card.dataset.urn;
-        const pageIdx = card.dataset.page ? Number(card.dataset.page) : null;
-        const synthetic = card.dataset.synthetic;
-        const titleText = card.querySelector("h3")?.textContent || "Valgt bok";
-        const resumeTitleEl = document.getElementById("resume-book-title");
-        if (resumeTitleEl) resumeTitleEl.textContent = titleText;
-
-        openReaderScreen();
-        if (urn) {
-          handleIiifInput(urn, pageIdx);
-        } else if (synthetic) {
-          renderIiifBookNavigator();
-          generateSyntheticScan(synthetic);
-        }
-      });
-    });
-  }
-
   // --- BIBLIOTEK FRA config.js (window.PIXEL_REFLOW_CONFIG) ---
   const APP_CONFIG = window.PIXEL_REFLOW_CONFIG || {};
   const libraryItemsById = new Map();
 
-  /** Åpner et hylleelement fra config.js ut fra kildetypen (nbUrn | manifest | image | synthetic). */
+  /** Åpner et hylleelement fra config.js (kilde: nbUrn | manifest | pdf | image | synthetic). */
   function openLibraryItem(item, { showReader = true } = {}) {
-    const src = item?.source || {};
-    const resumeTitleEl = document.getElementById("resume-book-title");
-    if (resumeTitleEl) resumeTitleEl.textContent = item.title || "Valgt bok";
-    const startPage = typeof item.startPage === "number" ? item.startPage : null;
-    if (showReader) openReaderScreen();
-    if (src.nbUrn) {
-      handleIiifInput(src.nbUrn, startPage);
-    } else if (src.manifest) {
-      loadIiifManifestUrl(src.manifest, startPage);
-    } else if (src.pdf) {
-      openPdfDocument({ url: src.pdf }, item.title || "PDF-dokument", startPage);
-    } else if (src.image) {
-      state.iiifBook = null;
-      renderIiifBookNavigator();
-      loadExternalImageUrl(src.image, false);
-    } else if (src.synthetic) {
-      state.iiifBook = null;
-      renderIiifBookNavigator();
-      generateSyntheticScan(src.synthetic);
+    if (!item?.source) return;
+    openDocument(
+      item.source,
+      {
+        title: item.title,
+        author: item.author,
+        cover: item.cover,
+        glyph: item.glyph,
+        startPage: typeof item.startPage === "number" ? item.startPage : null,
+      },
+      { showReader }
+    );
+  }
+
+  // =========================================================================
+  // 8b. LESELISTEN, ÅPNE-VINDUER OG INNSTILLINGER PER BOK
+  //
+  // Alt lagres bare i denne nettleseren: leselisten i localStorage, og lokale filer (PDF og
+  // bilder) i IndexedDB, så de kan åpnes igjen fra leselisten. Hver oppføring har sin egen side
+  // og sitt eget utseende; en ny bok starter med sist brukte utseende.
+  // =========================================================================
+  const READING_LIST_KEY = "tilereflow_reading_list";
+  const READING_LIST_MAX = 30;
+  const FILE_STORE_MAX_BYTES = 50 * 1024 * 1024; // større filer må velges på nytt
+  const readingListSection = document.getElementById("reading-list-section");
+  const readingListCurrent = document.getElementById("reading-list-current");
+  const readingListEl = document.getElementById("reading-list");
+  const searchDialog = document.getElementById("search-dialog");
+  const linkDialog = document.getElementById("link-dialog");
+
+  function loadReadingList() {
+    try {
+      const list = JSON.parse(localStorage.getItem(READING_LIST_KEY) || "[]");
+      return Array.isArray(list) ? list.filter((e) => e && e.key && e.source) : [];
+    } catch (err) {
+      return [];
     }
   }
+
+  let readingList = loadReadingList();
+
+  function saveReadingList() {
+    readingList.sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0));
+    const dropped = readingList.splice(READING_LIST_MAX);
+    dropped.forEach((e) => e.source.fileId && deleteStoredFile(e.source.fileId));
+    try {
+      localStorage.setItem(READING_LIST_KEY, JSON.stringify(readingList));
+    } catch (err) {
+      // Full eller blokkert lagring: dropp miniatyrene og prøv igjen
+      readingList.forEach((e) => delete e.thumb);
+      try {
+        localStorage.setItem(READING_LIST_KEY, JSON.stringify(readingList));
+      } catch (err2) {
+        // Leselisten gjelder bare denne økten
+      }
+    }
+  }
+
+  /** Nøkkel som gjør at samme bok gjenkjennes uansett om den åpnes fra hylla, søket eller en lenke. */
+  function readingKeyFor(source) {
+    if (source.nbUrn) return `nb:${source.nbUrn.toUpperCase()}`;
+    if (source.manifest) return `manifest:${source.manifest}`;
+    if (source.pdf) return `pdf:${source.pdf}`;
+    if (source.image) return `image:${source.image}`;
+    if (source.fileId) return `file:${source.fileId}`;
+    if (source.synthetic) return `synthetic:${source.synthetic}`;
+    if (source.link) {
+      const link = source.link.trim();
+      const urn = link.match(/(URN:NBN:no-nb_digibok_[0-9]+)/i);
+      if (urn && !link.includes("/services/image/resolver/")) return `nb:${urn[1].toUpperCase()}`;
+      if (isPdfUrl(link)) return `pdf:${link}`;
+      return `link:${link}`;
+    }
+    return null;
+  }
+
+  function findReadingEntry(key) {
+    return readingList.find((e) => e.key === key) || null;
+  }
+
+  function upsertReadingEntry(key, fields) {
+    let entry = findReadingEntry(key);
+    if (!entry) {
+      entry = { key };
+      readingList.push(entry);
+    }
+    Object.assign(entry, fields);
+    saveReadingList();
+    renderReadingList();
+    return entry;
+  }
+
+  function updateCurrentReadingEntry(fields) {
+    const key = state.currentDoc?.key;
+    if (!key || !findReadingEntry(key)) return;
+    upsertReadingEntry(key, fields);
+  }
+
+  function removeReadingEntry(key) {
+    const idx = readingList.findIndex((e) => e.key === key);
+    if (idx < 0) return;
+    const [entry] = readingList.splice(idx, 1);
+    if (entry.source.fileId) deleteStoredFile(entry.source.fileId);
+    saveReadingList();
+    renderReadingList();
+  }
+
+  function applyStoredAppearance(values) {
+    applyAppearanceValues(values);
+    syncAppearanceControls();
+    applyAppearanceVariables();
+    try {
+      localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(currentAppearance()));
+    } catch (err) {
+      // ingen lagring
+    }
+  }
+
+  // --- Lokale filer i IndexedDB ---
+  let fileDbPromise = null;
+
+  function openFileDb() {
+    if (!fileDbPromise) {
+      fileDbPromise = new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error("IndexedDB mangler"));
+          return;
+        }
+        const req = indexedDB.open("tilereflow", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("files");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      fileDbPromise.catch(() => {
+        fileDbPromise = null;
+      });
+    }
+    return fileDbPromise;
+  }
+
+  async function fileStoreRequest(mode, makeRequest) {
+    const db = await openFileDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("files", mode);
+      const req = makeRequest(tx.objectStore("files"));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  const storeFile = (id, file) =>
+    fileStoreRequest("readwrite", (store) => store.put({ name: file.name, type: file.type, blob: file }, id));
+  const getStoredFile = (id) => fileStoreRequest("readonly", (store) => store.get(id));
+  function deleteStoredFile(id) {
+    fileStoreRequest("readwrite", (store) => store.delete(id)).catch(() => {});
+  }
+
+  function isPdfFile(file) {
+    return file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+  }
+
+  /** Åpner en lokal fil (valgt, sluppet eller limt inn) og legger den i leselisten. */
+  async function openLocalFile(file, { title = null } = {}) {
+    // Samme fil valgt på nytt (navn og størrelse): gjenbruk oppføringen, så side og utseende huskes
+    const existing = readingList.find(
+      (e) => e.source.fileId && e.fileName === file.name && e.fileSize === file.size
+    );
+    const fileId =
+      existing?.source.fileId || `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    let stored = false;
+    if (file.size <= FILE_STORE_MAX_BYTES) {
+      try {
+        await storeFile(fileId, file);
+        stored = true;
+      } catch (err) {
+        stored = false;
+      }
+    }
+    const niceTitle =
+      title || existing?.title || (file.name || "Dokument").replace(/\.(pdf|png|jpe?g|gif|webp|tiff?)$/i, "");
+    openDocument(
+      { fileId },
+      { title: niceTitle, fileName: file.name, fileSize: file.size, fileStored: stored },
+      { file }
+    );
+  }
+
+  /**
+   * Åpner et dokument fra en hvilken som helst kilde og husker det i leselisten.
+   * source: { nbUrn } | { manifest } | { pdf } | { image } | { synthetic } | { link } | { fileId }
+   */
+  async function openDocument(source, meta = {}, { pageIndex = null, showReader = true, file = null } = {}) {
+    const key = readingKeyFor(source);
+    if (!key) return;
+    const existing = findReadingEntry(key);
+    const now = Date.now();
+
+    // Lagret fil som ikke finnes lenger (for stor eller slettet): be om filen på nytt
+    if (source.fileId && !file && existing && existing.fileStored === false) {
+      if (showReader) fileInput.click();
+      return;
+    }
+
+    // Allerede åpen (f.eks. forhåndslastet i bakgrunnen): bare vis leseren
+    if (state.currentDoc?.key === key && state.currentDoc.loaded && pageIndex === null && !file) {
+      if (showReader) {
+        upsertReadingEntry(key, { openedAt: now });
+        openReaderScreen();
+      }
+      return;
+    }
+
+    let storedFile = null;
+    if (source.fileId && !file) {
+      storedFile = await getStoredFile(source.fileId).catch(() => null);
+      if (!storedFile?.blob) {
+        if (existing) upsertReadingEntry(key, { fileStored: false });
+        if (showReader) fileInput.click();
+        return;
+      }
+    }
+
+    if (existing?.appearance) applyStoredAppearance(existing.appearance);
+    const startPage = pageIndex ?? existing?.pageIndex ?? meta.startPage ?? null;
+    let title = meta.title || existing?.title || "";
+    if (!title && (source.link || source.pdf || source.manifest)) {
+      // Foreløpig tittel til dokumentets egen tittel er hentet: filnavn eller vertsnavn
+      try {
+        const u = new URL(source.link || source.pdf || source.manifest);
+        title = isPdfUrl(u.href) ? decodeURIComponent(u.pathname.split("/").pop()) : u.hostname;
+      } catch (err) {
+        title = "";
+      }
+    }
+    state.currentDoc = {
+      key,
+      source,
+      title,
+      titleIsGuess: !meta.title && (existing ? existing.titleIsGuess : true),
+      loaded: false,
+    };
+
+    // Forhåndslasting i bakgrunnen legger ikke noe nytt i leselisten
+    if (showReader || existing) {
+      const fields = {
+        source,
+        title: title || existing?.title || "Dokument",
+        titleIsGuess: state.currentDoc.titleIsGuess,
+        appearance: existing?.appearance || currentAppearance(),
+      };
+      if (showReader) fields.openedAt = now;
+      else if (!existing.openedAt) fields.openedAt = now;
+      for (const k of ["author", "cover", "glyph", "fileName", "fileSize", "fileStored"]) {
+        if (meta[k] !== undefined && meta[k] !== null && meta[k] !== "") fields[k] = meta[k];
+      }
+      upsertReadingEntry(key, fields);
+    }
+    if (showReader) openReaderScreen();
+
+    state.savedCropRatio = null;
+    if (source.nbUrn) {
+      handleIiifInput(source.nbUrn, startPage);
+    } else if (source.link) {
+      handleIiifInput(source.link, startPage);
+    } else if (source.manifest) {
+      loadIiifManifestUrl(source.manifest, startPage);
+    } else if (source.pdf) {
+      openPdfDocument({ url: source.pdf }, title || "PDF-dokument", startPage);
+    } else if (source.fileId) {
+      const blob = file || storedFile.blob;
+      const name = file?.name || storedFile?.name || "";
+      if (isPdfFile({ type: blob.type, name })) {
+        blob
+          .arrayBuffer()
+          .then((data) => openPdfDocument({ data }, title || "PDF-dokument", startPage))
+          .catch((err) => {
+            statsBar.innerHTML = `<span class="stat-chip" style="color: var(--accent-warm)">Kunne ikke lese filen (${err?.message || err}).</span>`;
+          });
+      } else {
+        state.iiifBook = null;
+        renderIiifBookNavigator();
+        loadExternalImageUrl(URL.createObjectURL(blob), false);
+      }
+    } else if (source.image) {
+      state.iiifBook = null;
+      renderIiifBookNavigator();
+      loadExternalImageUrl(source.image, false);
+    } else if (source.synthetic) {
+      state.iiifBook = null;
+      renderIiifBookNavigator();
+      generateSyntheticScan(source.synthetic);
+    }
+  }
+
+  function makePageThumbnail() {
+    try {
+      const w = sourceCanvas.width;
+      const h = sourceCanvas.height;
+      if (!w || !h) return null;
+      const tw = 120;
+      const th = Math.round((tw * h) / w);
+      const c = document.createElement("canvas");
+      c.width = tw;
+      c.height = Math.min(th, 200);
+      c.getContext("2d").drawImage(sourceCanvas, 0, 0, tw, th);
+      return c.toDataURL("image/jpeg", 0.7);
+    } catch (err) {
+      return null; // f.eks. bilde uten CORS-tillatelse
+    }
+  }
+
+  /** Kalles hver gang en side er analysert: husker side, sidetall, tittel og miniatyr. */
+  function onDocumentPageRendered() {
+    const doc = state.currentDoc;
+    if (!doc) return;
+    doc.loaded = true;
+    let guessedAuthor = "";
+    if (doc.titleIsGuess && state.iiifBook?.title) {
+      // NB-titler har formen «Tittel — Forfatter — (år)»
+      const [mainTitle, author] = state.iiifBook.title.split(" — ");
+      doc.title = mainTitle || state.iiifBook.title;
+      guessedAuthor = author && !/^\(/.test(author) ? author : "";
+      doc.titleIsGuess = false;
+    }
+    updateZenPageLabel();
+    const entry = findReadingEntry(doc.key);
+    if (!entry) return;
+    const fields = { title: doc.title || entry.title, titleIsGuess: doc.titleIsGuess };
+    if (guessedAuthor && !entry.author) fields.author = guessedAuthor;
+    if (state.iiifBook) {
+      fields.pageIndex = state.iiifBook.currentIndex;
+      fields.pageCount = state.iiifBook.pages.length;
+      fields.pageLabel = state.iiifBook.pages[state.iiifBook.currentIndex]?.label || "";
+    }
+    if (!entry.cover && !entry.thumb) {
+      const thumb = makePageThumbnail();
+      if (thumb) fields.thumb = thumb;
+    }
+    upsertReadingEntry(doc.key, fields);
+  }
+
+  function readingProgressText(entry, { short = false } = {}) {
+    if (!entry.pageCount) return "";
+    const n = entry.pageIndex + 1;
+    const plain = `Side ${n} av ${entry.pageCount}`;
+    if (short || !entry.pageLabel || entry.pageLabel === `Side ${n}`) return plain;
+    return `${entry.pageLabel} · ${n} av ${entry.pageCount}`;
+  }
+
+  function readingThumb(entry, className) {
+    const box = document.createElement("span");
+    box.className = className;
+    const src = entry.cover || entry.thumb;
+    if (src) {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = "";
+      img.loading = "lazy";
+      box.appendChild(img);
+    } else {
+      box.textContent = entry.glyph || (entry.source.fileId ? "📄" : "📖");
+      box.classList.add("is-glyph");
+    }
+    return box;
+  }
+
+  function removeButton(entry) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "reading-remove-btn";
+    btn.textContent = "✕";
+    btn.setAttribute("aria-label", `Fjern «${entry.title}» fra leselisten`);
+    btn.title = "Fjern fra leselisten";
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      removeReadingEntry(entry.key);
+    });
+    return btn;
+  }
+
+  function needsFileAgain(entry) {
+    return Boolean(entry.source.fileId && entry.fileStored === false);
+  }
+
+  function renderReadingList() {
+    if (!readingListSection) return;
+    readingListSection.hidden = readingList.length === 0;
+    readingListCurrent.replaceChildren();
+    readingListEl.replaceChildren();
+    if (readingList.length === 0) return;
+
+    const [current, ...rest] = readingList;
+
+    // Det som ble lest sist: stort kort med fremdrift
+    const wrap = document.createElement("div");
+    wrap.className = "reading-current";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "reading-current-btn";
+    btn.appendChild(readingThumb(current, "reading-current-thumb"));
+    const body = document.createElement("span");
+    body.className = "reading-current-body";
+    const kicker = document.createElement("span");
+    kicker.className = "reading-kicker";
+    kicker.textContent = needsFileAgain(current) ? "Velg filen på nytt" : "Fortsett å lese";
+    const h3 = document.createElement("strong");
+    h3.className = "reading-current-title";
+    h3.textContent = current.title || "Dokument";
+    body.append(kicker, h3);
+    if (current.author) {
+      const author = document.createElement("span");
+      author.className = "reading-author";
+      author.textContent = current.author;
+      body.appendChild(author);
+    }
+    const progress = readingProgressText(current);
+    if (progress) {
+      const meta = document.createElement("span");
+      meta.className = "reading-meta";
+      meta.textContent = progress;
+      const bar = document.createElement("span");
+      bar.className = "reading-progress";
+      const fill = document.createElement("span");
+      fill.style.inlineSize = `${Math.round(((current.pageIndex + 1) / current.pageCount) * 100)}%`;
+      bar.appendChild(fill);
+      body.append(meta, bar);
+    }
+    btn.appendChild(body);
+    btn.addEventListener("click", () => openDocument(current.source));
+    wrap.append(btn, removeButton(current));
+    readingListCurrent.appendChild(wrap);
+
+    // Resten: korte rader
+    rest.forEach((entry) => {
+      const li = document.createElement("li");
+      li.className = "reading-item";
+      const itemBtn = document.createElement("button");
+      itemBtn.type = "button";
+      itemBtn.className = "reading-item-btn";
+      itemBtn.appendChild(readingThumb(entry, "reading-item-thumb"));
+      const text = document.createElement("span");
+      text.className = "reading-item-text";
+      const title = document.createElement("strong");
+      title.textContent = entry.title || "Dokument";
+      const meta = document.createElement("span");
+      meta.className = "reading-meta";
+      meta.textContent = needsFileAgain(entry)
+        ? "Velg filen på nytt"
+        : [readingProgressText(entry, { short: true }), entry.author].filter(Boolean).join(" · ");
+      text.append(title, meta);
+      itemBtn.appendChild(text);
+      itemBtn.addEventListener("click", () => openDocument(entry.source));
+      li.append(itemBtn, removeButton(entry));
+      readingListEl.appendChild(li);
+    });
+  }
+
+  // --- Vinduene for søk og lenke ---
+  function openDialog(dialog, focusEl) {
+    if (!dialog) return;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    focusEl?.focus();
+  }
+
+  document.getElementById("open-search-dialog-btn")?.addEventListener("click", () =>
+    openDialog(searchDialog, document.getElementById("nb-search-input"))
+  );
+  document.getElementById("open-link-dialog-btn")?.addEventListener("click", () =>
+    openDialog(linkDialog, iiifUrlInput)
+  );
+  document.querySelectorAll("[data-close-dialog]").forEach((btn) =>
+    btn.addEventListener("click", () => btn.closest("dialog")?.close())
+  );
+  [searchDialog, linkDialog].forEach((dialog) => {
+    // Trykk utenfor vinduet lukker det
+    dialog?.addEventListener("click", (e) => {
+      if (e.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (!inside) dialog.close();
+    });
+  });
+  document.querySelectorAll(".link-example[data-url]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      iiifUrlInput.value = btn.dataset.url;
+      iiifForm.requestSubmit();
+    })
+  );
 
   function createLibraryCard(item) {
     const btn = document.createElement("button");
@@ -5103,8 +5550,8 @@
       const el = document.getElementById("app-subtitle");
       if (el) el.textContent = appSubtitle;
     }
-    const searchSection = document.getElementById("nb-search-section");
-    if (searchSection && APP_CONFIG.nbSearch === false) searchSection.hidden = true;
+    const searchBtn = document.getElementById("open-search-dialog-btn");
+    if (searchBtn && APP_CONFIG.nbSearch === false) searchBtn.hidden = true;
   }
 
   applyAppConfigTexts();
@@ -5187,10 +5634,12 @@
           btn.querySelector(".book-meta-note").textContent = [year, pages]
             .filter(Boolean)
             .join(" • ");
+          btn.addEventListener("click", () => {
+            searchDialog?.close();
+            openDocument({ nbUrn: urn }, { title, author: (m.creators || []).join(", "), cover: thumb });
+          });
           nbSearchResults.appendChild(btn);
         });
-
-        bindBookCards(nbSearchResults);
       } catch (err) {
         showSearchMessage(`Feil ved søk mot NB.no: ${err.message}`);
       }
@@ -5217,8 +5666,7 @@
         zenPageIndicator.textContent = APP_CONFIG.app?.title || "Tilereflow";
       }
       if (bookTitleLabel) {
-        const resumeTitleEl = document.getElementById("resume-book-title");
-        bookTitleLabel.textContent = resumeTitleEl?.textContent || APP_CONFIG.app?.title || "Tilereflow";
+        bookTitleLabel.textContent = state.currentDoc?.title || APP_CONFIG.app?.title || "Tilereflow";
       }
       if (bookProgressLabel) {
         bookProgressLabel.textContent = `${state.detectedWords.length} ord • Trykk på siden for meny`;
@@ -5630,9 +6078,13 @@
     };
   }
 
-  // Åpne startboken fra config.js i bakgrunnen (biblioteket vises først)
+  // Åpne det som ble lest sist (eller startboken fra config.js) i bakgrunnen; biblioteket vises først
+  renderReadingList();
+  const mostRecent = readingList[0];
   const startItem = APP_CONFIG.startItem ? libraryItemsById.get(APP_CONFIG.startItem) : null;
-  if (startItem) {
+  if (mostRecent) {
+    openDocument(mostRecent.source, {}, { showReader: false });
+  } else if (startItem) {
     openLibraryItem(startItem, { showReader: false });
   } else if (!("startItem" in APP_CONFIG)) {
     // Uten config.js: Sult som før

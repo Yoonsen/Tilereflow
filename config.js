@@ -21,7 +21,8 @@ window.PIXEL_REFLOW_CONFIG = {
     subtitle: "Skannede sider som flytende tekst – uten OCR",
   },
 
-  // id-en til hylleelementet som åpnes ved første besøk (null = ingen bok åpnes automatisk)
+  // id-en til hylleelementet som forhåndslastes ved første besøk, før leselisten har noe i seg
+  // (null = ingen bok lastes automatisk)
   startItem: "nb-sult",
 
   // Søkefeltet mot Nasjonalbibliotekets åpne bøker
