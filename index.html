@@ -8,7 +8,7 @@
   <title>Tilereflow — Bibliotek &amp; Leseflate uten OCR</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=33" />
+  <link rel="stylesheet" href="styles.css?v=34" />
 </head>
 <body data-app-screen="library">
   <!-- Hvitbalanse for originalutklipp (stigningene settes fra app.js ut fra målt papirfarge) -->
@@ -68,7 +68,7 @@
         <label class="open-pill" for="file-input">
           <span class="open-pill-icon" aria-hidden="true">📄</span>
           <span class="open-pill-text"><strong>Åpne fil</strong><small>PDF, PNG, JPG</small></span>
-          <input type="file" id="file-input" accept="image/*,application/pdf,.pdf" />
+          <input type="file" id="file-input" accept="image/*,application/pdf,.pdf,.json,application/json" />
         </label>
       </nav>
 
@@ -76,6 +76,7 @@
       <section class="library-section reading-list-section" id="reading-list-section" aria-labelledby="reading-list-heading" hidden>
         <div class="section-header-row">
           <h2 id="reading-list-heading">Leselisten</h2>
+          <button type="button" class="section-action-btn" id="open-share-dialog-btn" aria-haspopup="dialog">↗ Del eller lagre</button>
         </div>
         <div id="reading-list-current"></div>
         <ul id="reading-list" class="reading-list"></ul>
@@ -130,6 +131,42 @@
     </ul>
   </dialog>
 
+  <!-- VINDU: DEL ELLER LAGRE LESELISTEN (bare adresser, titler og side; ikke utseende og ikke lokale filer) -->
+  <dialog id="share-dialog" class="open-dialog" aria-labelledby="share-heading">
+    <div class="open-dialog-header">
+      <h2 id="share-heading">Del leselisten</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog aria-label="Lukk">✕</button>
+    </div>
+    <p class="open-hint" id="share-summary"></p>
+    <div class="open-form">
+      <input type="text" id="share-link-input" readonly aria-label="Lenke til leselisten" />
+      <button type="button" class="primary-btn" id="share-link-btn">Del lenke</button>
+    </div>
+    <p class="open-hint">Lenken inneholder hele listen. Den lagres ikke noe sted, og den som åpner den, beholder sine egne innstillinger.</p>
+    <div class="share-actions">
+      <button type="button" class="secondary-btn" id="share-save-file-btn">⬇ Lagre som fil</button>
+      <label class="secondary-btn" for="list-file-input">⬆ Les inn liste fra fil
+        <input type="file" id="list-file-input" accept=".json,application/json" hidden />
+      </label>
+    </div>
+  </dialog>
+
+  <!-- VINDU: MOTTA EN DELT LESELISTE -->
+  <dialog id="import-dialog" class="open-dialog" aria-labelledby="import-heading">
+    <div class="open-dialog-header">
+      <h2 id="import-heading">Delt leseliste</h2>
+      <button type="button" class="dialog-close-btn" data-close-dialog aria-label="Lukk">✕</button>
+    </div>
+    <p class="open-hint" id="import-summary"></p>
+    <ul class="import-list" id="import-list"></ul>
+    <div class="share-actions">
+      <button type="button" class="primary-btn" id="import-confirm-btn">Legg til i leselisten</button>
+      <button type="button" class="secondary-btn" data-close-dialog>Avbryt</button>
+    </div>
+  </dialog>
+
+  <div id="share-toast" class="share-toast" role="status" aria-live="polite" hidden></div>
+
   <!-- ========================================================================
        DEL 2: DEDIKERT BOKLESER (100% skjermflate + tidsstyrte piller ved trykk)
        ======================================================================== -->
@@ -139,6 +176,8 @@
       <button type="button" id="back-to-library-btn" class="hud-pill-btn">
         ← Bibliotek
       </button>
+
+      <button type="button" id="share-page-btn" class="hud-pill-btn" title="Del en lenke til denne siden" aria-label="Del denne siden">↗ Del</button>
 
       <button type="button" id="open-aa-sheet-btn" class="hud-pill-btn hud-aa-btn" aria-expanded="false" title="Juster tekststørrelse, farger, strek og utsnitt">
         Aa Utseende
@@ -424,7 +463,7 @@
     <button type="button" id="zen-split-btn" hidden></button>
   </div>
 
-  <script src="config.js?v=33" defer></script>
-  <script src="app.js?v=33" defer></script>
+  <script src="config.js?v=34" defer></script>
+  <script src="app.js?v=34" defer></script>
 </body>
 </html>

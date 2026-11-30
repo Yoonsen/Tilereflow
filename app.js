@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.15.1";
+  const APP_VERSION = "1.16.0";
   const APP_RELEASE_SUMMARY =
-    "Sider uten tekst viser nå «Blank side» med en knapp til neste side, og sider med bilde men uten tekst vises som bilde. Biblioteket er trimmet til tre bøker å prøve; resten finner du med søket.";
+    "Del leselisten som lenke eller lagre den som fil, og del en lenke til siden du leser (↗ Del). Bare adresser, titler og sidetall deles: lokale filer og utseende blir hjemme, og den som åpner lenken, beholder sine egne innstillinger.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -4672,7 +4672,7 @@
   fileInput.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     e.target.value = ""; // samme fil kan velges på nytt
-    if (file) openLocalFile(file);
+    if (file) (isJsonFile(file) ? importListFile(file) : openLocalFile(file));
   });
 
   // Lim inn bilde direkte med Ctrl+V / Cmd+V
@@ -4702,7 +4702,9 @@
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
     e.preventDefault();
-    if (file.type === "application/pdf" || /\.pdf$/i.test(file.name) || file.type.startsWith("image/")) {
+    if (isJsonFile(file)) {
+      importListFile(file);
+    } else if (file.type === "application/pdf" || /\.pdf$/i.test(file.name) || file.type.startsWith("image/")) {
       openLocalFile(file);
     }
   });
@@ -4727,6 +4729,10 @@
     if (!link) return;
     iiifForm.closest("dialog")?.close();
     iiifUrlInput.value = "";
+    if (isOwnShareLink(link)) {
+      handleShareHash(new URL(link).hash);
+      return;
+    }
     openDocument({ link });
   });
 
@@ -5515,7 +5521,7 @@
   document.querySelectorAll("[data-close-dialog]").forEach((btn) =>
     btn.addEventListener("click", () => btn.closest("dialog")?.close())
   );
-  [searchDialog, linkDialog].forEach((dialog) => {
+  [searchDialog, linkDialog, document.getElementById("share-dialog"), document.getElementById("import-dialog")].forEach((dialog) => {
     // Trykk utenfor vinduet lukker det
     dialog?.addEventListener("click", (e) => {
       if (e.target !== dialog) return;
@@ -5530,6 +5536,355 @@
       iiifForm.requestSubmit();
     })
   );
+
+  // --- Deling: leselisten som lenke eller fil, og lenke til én side ---
+  //
+  // Bare offentlige adresser deles (NB-URN, IIIF-manifest, PDF- og bildelenker), med tittel,
+  // forfatter og side. Utseende deles ikke: mottakerens egne innstillinger gjelder. Lokale filer
+  // og testsider tas ikke med. Listen ligger i URL-fragmentet (#list=…), som aldri sendes til
+  // serveren. Format: { format: "tilereflow-list", version: 1, items: [{ source, title, author,
+  // pageIndex }] } – samme `source` som i config.js.
+  const SHARE_FORMAT = "tilereflow-list";
+  const SHARE_MAX_ITEMS = READING_LIST_MAX;
+  const SHARE_MAX_JSON_BYTES = 256 * 1024; // øvre grense for det som pakkes ut
+  const shareDialog = document.getElementById("share-dialog");
+  const importDialog = document.getElementById("import-dialog");
+  const shareLinkInput = document.getElementById("share-link-input");
+  const shareToast = document.getElementById("share-toast");
+  let pendingImport = null;
+  let shareToastTimer = null;
+
+  function showShareToast(text) {
+    if (!shareToast) return;
+    shareToast.textContent = text;
+    shareToast.hidden = false;
+    clearTimeout(shareToastTimer);
+    shareToastTimer = setTimeout(() => (shareToast.hidden = true), 3200);
+  }
+
+  function cleanText(value, max = 200) {
+    if (typeof value !== "string") return "";
+    return value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+  }
+
+  function cleanHttpUrl(value) {
+    if (typeof value !== "string" || value.length > 2000) return null;
+    try {
+      const u = new URL(value.trim());
+      return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /** Godtar bare kilder som kan åpnes av hvem som helst; alt annet gir null. */
+  function sanitizeSharedSource(source) {
+    if (!source || typeof source !== "object") return null;
+    if (typeof source.nbUrn === "string") {
+      const urn = source.nbUrn.trim();
+      if (!/^URN:NBN:no-nb_[a-z0-9_-]{1,100}$/i.test(urn)) return null;
+      return { nbUrn: "URN:NBN:no-nb_" + urn.slice(14).toLowerCase() }; // nøklene er lagret med store bokstaver
+    }
+    for (const kind of ["manifest", "pdf", "image", "link"]) {
+      if (source[kind] !== undefined) {
+        const url = cleanHttpUrl(source[kind]);
+        return url ? { [kind]: url } : null;
+      }
+    }
+    return null;
+  }
+
+  /** Delbar kilde for en oppføring, utledet fra nøkkelen (så NB-lenker blir rene URN-er). */
+  function sourceFromKey(key) {
+    const m = /^(nb|manifest|pdf|image|link):(.+)$/.exec(key || "");
+    if (!m) return null;
+    const kind = { nb: "nbUrn", manifest: "manifest", pdf: "pdf", image: "image", link: "link" }[m[1]];
+    return sanitizeSharedSource({ [kind]: m[2] });
+  }
+
+  function sanitizeSharedItem(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const source = sanitizeSharedSource(raw.source);
+    if (!source) return null;
+    const pageIndex = Number.isInteger(raw.pageIndex) && raw.pageIndex >= 0 && raw.pageIndex < 100000 ? raw.pageIndex : null;
+    return { source, title: cleanText(raw.title), author: cleanText(raw.author), pageIndex };
+  }
+
+  function buildSharePayload() {
+    const items = [];
+    let skipped = 0;
+    for (const entry of readingList) {
+      const source = sourceFromKey(entry.key);
+      if (!source) {
+        skipped += 1;
+        continue;
+      }
+      const item = { source, title: entry.title || "" };
+      if (entry.author) item.author = entry.author;
+      if (Number.isInteger(entry.pageIndex)) item.pageIndex = entry.pageIndex;
+      items.push(item);
+    }
+    return { payload: { format: SHARE_FORMAT, version: 1, items: items.slice(0, SHARE_MAX_ITEMS) }, skipped };
+  }
+
+  function bytesToBase64Url(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function base64UrlToBytes(text) {
+    const b64 = text.replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  }
+
+  /** «z» + komprimert (deflate-raw) eller «j» + ren JSON, begge som base64url. */
+  async function encodeSharePayload(payload) {
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    if (typeof CompressionStream === "function") {
+      const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+      return "z" + bytesToBase64Url(new Uint8Array(await new Response(stream).arrayBuffer()));
+    }
+    return "j" + bytesToBase64Url(bytes);
+  }
+
+  async function decodeSharePayload(text) {
+    if (typeof text !== "string" || text.length > 200000) throw new Error("for lang");
+    let bytes = base64UrlToBytes(text.slice(1));
+    if (text[0] === "z") {
+      const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+      const chunks = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > SHARE_MAX_JSON_BYTES) {
+          reader.cancel();
+          throw new Error("for stor");
+        }
+        chunks.push(value);
+      }
+      bytes = new Uint8Array(total);
+      let offset = 0;
+      chunks.forEach((c) => {
+        bytes.set(c, offset);
+        offset += c.length;
+      });
+    } else if (text[0] !== "j") {
+      throw new Error("ukjent format");
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  function itemsFromPayload(payload) {
+    if (!payload || payload.format !== SHARE_FORMAT || !Array.isArray(payload.items)) return null;
+    const seen = new Set();
+    const items = [];
+    for (const raw of payload.items.slice(0, SHARE_MAX_ITEMS)) {
+      const item = sanitizeSharedItem(raw);
+      if (!item) continue;
+      const key = readingKeyFor(item.source);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      items.push({ ...item, key });
+    }
+    return items;
+  }
+
+  function appBaseUrl() {
+    return `${location.origin}${location.pathname}`;
+  }
+
+  async function shareOrCopy(url, title) {
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try {
+        await navigator.share({ title, url });
+        return "shared";
+      } catch (err) {
+        if (err?.name === "AbortError") return null;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      return "copied";
+    } catch (err) {
+      window.prompt("Kopier lenken:", url);
+    }
+    return null;
+  }
+
+  // Del leselisten
+  async function openShareDialog() {
+    const { payload, skipped } = buildSharePayload();
+    const n = payload.items.length;
+    const summary = document.getElementById("share-summary");
+    const parts = [n === 1 ? "1 bok" : `${n} bøker`];
+    if (skipped) parts.push(`${skipped} lokale ${skipped === 1 ? "fil eller testside er" : "filer eller testsider er"} ikke med`);
+    summary.textContent = parts.join(" · ");
+    shareLinkInput.value = n ? `${appBaseUrl()}#list=${await encodeSharePayload(payload)}` : "";
+    document.getElementById("share-link-btn").disabled = n === 0;
+    document.getElementById("share-save-file-btn").disabled = n === 0;
+    openDialog(shareDialog);
+  }
+
+  document.getElementById("open-share-dialog-btn")?.addEventListener("click", openShareDialog);
+  shareLinkInput?.addEventListener("focus", () => shareLinkInput.select());
+  document.getElementById("share-link-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if ((await shareOrCopy(shareLinkInput.value, "Leseliste i Tilereflow")) === "copied") {
+      btn.textContent = "Kopiert ✓";
+      setTimeout(() => (btn.textContent = "Del lenke"), 2200);
+    }
+  });
+  document.getElementById("share-save-file-btn")?.addEventListener("click", () => {
+    const { payload } = buildSharePayload();
+    payload.exportedAt = new Date().toISOString();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `tilereflow-leseliste-${payload.exportedAt.slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+  document.getElementById("list-file-input")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) importListFile(file);
+  });
+
+  // Motta en liste: vis den først, legg til bare når leseren sier ja
+  function showImportDialog(items) {
+    if (!items) {
+      showShareToast("Dette er ikke en leseliste fra Tilereflow");
+      return;
+    }
+    if (items.length === 0) {
+      showShareToast("Fant ingen bøker i den delte listen");
+      return;
+    }
+    shareDialog?.close();
+    const fresh = items.filter((it) => !findReadingEntry(it.key));
+    const known = items.length - fresh.length;
+    const parts = [items.length === 1 ? "1 bok" : `${items.length} bøker`];
+    if (known) parts.push(`${known} har du fra før`);
+    const overflow = readingList.length + fresh.length - READING_LIST_MAX;
+    if (overflow > 0) parts.push(`de ${overflow} eldste i leselisten din faller ut`);
+    document.getElementById("import-summary").textContent = parts.join(" · ");
+    const ul = document.getElementById("import-list");
+    ul.replaceChildren(
+      ...items.map((it) => {
+        const li = document.createElement("li");
+        const strong = document.createElement("strong");
+        strong.textContent = it.title || "Dokument";
+        const span = document.createElement("span");
+        span.textContent = [it.author, findReadingEntry(it.key) ? "har du fra før" : ""].filter(Boolean).join(" · ");
+        li.append(strong, span);
+        return li;
+      })
+    );
+    const confirm = document.getElementById("import-confirm-btn");
+    confirm.disabled = fresh.length === 0;
+    pendingImport = fresh;
+    openDialog(importDialog, confirm.disabled ? null : confirm);
+  }
+
+  document.getElementById("import-confirm-btn")?.addEventListener("click", () => {
+    const items = pendingImport || [];
+    pendingImport = null;
+    importDialog?.close();
+    // Den delte rekkefølgen beholdes, øverst i leselisten; side huskes, utseende settes ved første åpning
+    const now = Date.now();
+    items.forEach((it, i) => {
+      if (findReadingEntry(it.key)) return;
+      const entry = { key: it.key, source: it.source, title: it.title || "Dokument", titleIsGuess: !it.title, openedAt: now - i };
+      if (it.author) entry.author = it.author;
+      if (it.pageIndex !== null) entry.pageIndex = it.pageIndex;
+      readingList.push(entry);
+    });
+    saveReadingList();
+    renderReadingList();
+    showShareToast(items.length === 1 ? "1 bok lagt til" : `${items.length} bøker lagt til`);
+  });
+
+  async function importListFile(file) {
+    try {
+      if (file.size > SHARE_MAX_JSON_BYTES) throw new Error("for stor");
+      showImportDialog(itemsFromPayload(JSON.parse(await file.text())));
+    } catch (err) {
+      showShareToast("Filen er ikke en leseliste fra Tilereflow");
+    }
+  }
+
+  function isJsonFile(file) {
+    return file.type === "application/json" || /\.json$/i.test(file.name || "");
+  }
+
+  // Del én side fra leseren: #open=<nøkkel>&page=<sidenummer fra 1>
+  document.getElementById("share-page-btn")?.addEventListener("click", () => {
+    const doc = state.currentDoc;
+    const source = doc ? sourceFromKey(doc.key) : null;
+    if (!source) {
+      showShareToast("Lokale filer kan ikke deles med lenke");
+      return;
+    }
+    // Lesbar lenke: «:» og «/» trenger ikke kodes i fragmentet
+    const key = source.nbUrn ? `nb:${source.nbUrn}` : readingKeyFor(source);
+    let hash = `open=${encodeURIComponent(key).replace(/%3A/gi, ":").replace(/%2F/gi, "/")}`;
+    if (state.iiifBook) hash += `&page=${state.iiifBook.currentIndex + 1}`;
+    shareOrCopy(`${appBaseUrl()}#${hash}`, doc.title || "Tilereflow").then((how) => {
+      if (how === "copied") showShareToast("Lenken til siden er kopiert");
+    });
+  });
+
+  /**
+   * Behandler en delingslenke (#list=… eller #open=…). Returnerer true hvis den gjaldt et
+   * dokument som nå åpnes i leseren.
+   */
+  async function handleShareHash(hash) {
+    const params = new URLSearchParams((hash || "").replace(/^#/, ""));
+    if (params.has("list")) {
+      try {
+        showImportDialog(itemsFromPayload(await decodeSharePayload(params.get("list"))));
+      } catch (err) {
+        showShareToast("Lenken til leselisten er ødelagt eller ufullstendig");
+      }
+      return false;
+    }
+    if (params.has("open")) {
+      const source = sourceFromKey(params.get("open"));
+      if (!source) {
+        showShareToast("Lenken kan ikke åpnes");
+        return false;
+      }
+      const page = Number.parseInt(params.get("page") || "", 10);
+      openDocument(source, {}, { pageIndex: Number.isInteger(page) && page > 0 ? page - 1 : null });
+      return true;
+    }
+    return false;
+  }
+
+  /** Fjerner delingsfragmentet fra adresselinja, så det ikke behandles på nytt ved omlasting. */
+  function clearShareHash() {
+    if (/^#(list|open)=/.test(location.hash)) history.replaceState(null, "", appBaseUrl() + location.search);
+  }
+
+  function isOwnShareLink(text) {
+    try {
+      const u = new URL(text);
+      return /^#(list|open)=/.test(u.hash) && u.origin === location.origin;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  window.addEventListener("hashchange", () => {
+    if (!/^#(list|open)=/.test(location.hash)) return;
+    handleShareHash(location.hash).finally(clearShareHash);
+  });
 
   function createLibraryCard(item) {
     const btn = document.createElement("button");
@@ -6159,7 +6514,15 @@
   renderReadingList();
   const mostRecent = readingList[0];
   const startItem = APP_CONFIG.startItem ? libraryItemsById.get(APP_CONFIG.startItem) : null;
-  if (mostRecent) {
+  const sharedHash = /^#(list|open)=/.test(location.hash) ? location.hash : null;
+  const opensShared = sharedHash ? /^#open=/.test(sharedHash) : false;
+  if (sharedHash) {
+    // Delt lenke: en side åpnes i leseren, en liste vises først i et vindu
+    handleShareHash(sharedHash).finally(clearShareHash);
+  }
+  if (opensShared) {
+    // dokumentet fra lenken lastes allerede
+  } else if (mostRecent) {
     openDocument(mostRecent.source, {}, { showReader: false });
   } else if (startItem) {
     openLibraryItem(startItem, { showReader: false });

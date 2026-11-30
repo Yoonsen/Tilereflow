@@ -41,14 +41,21 @@ Sections in `app.js` (find them with `grep -n '^  // [0-9]\.' app.js`):
 6. Interactive crop selection
 7. Event listeners
 8. Library (built from `config.js`) and full-screen reader; 8b. reading list (`openDocument`, the single
-   entry point for opening anything; `onDocumentPageRendered`; per-book appearance), the open dialogs and
-   local files in IndexedDB
+   entry point for opening anything; `onDocumentPageRendered`; per-book appearance), the open dialogs,
+   local files in IndexedDB, and sharing (`#list=` / `#open=` links and `.json` files)
 9. Update banner (`APP_VERSION`, `version.json`)
 
 Shared state lives in the `state` object near the top of `app.js`. Browser storage: `tilereflow_appearance`
 (last-used appearance), `tilereflow_reading_list` (reading list with page and appearance per item),
 `tilereflow_seen_version`, and the IndexedDB database `tilereflow` (store `files`) for local files. All of it
 stays in the reader's browser.
+
+Sharing format (`buildSharePayload`, `itemsFromPayload`): `{ "format": "tilereflow-list", "version": 1, "items":
+[{ "source": { "nbUrn": "…" }, "title", "author", "pageIndex" }] }`, with the same `source` objects as `config.js`
+(only `nbUrn`, `manifest`, `pdf`, `image`, `link`; http(s) only). A list link carries it in the fragment as
+`#list=z<base64url of deflate-raw JSON>`; a page link is `#open=<reading key>&page=<1-based page>`. Appearance,
+local files and synthetic pages are never shared, and every received item goes through `sanitizeSharedItem`.
+Fragments are never sent to the server.
 
 ## Running and testing
 

@@ -1,5 +1,5 @@
 {
-  "version": "1.15.1",
-  "updatedAt": "2026-11-30T10:30:00+01:00",
-  "summary": "Sider uten tekst viser nå «Blank side» med en knapp til neste side, og sider med bilde men uten tekst vises som bilde. Biblioteket er trimmet til tre bøker å prøve; resten finner du med søket."
+  "version": "1.16.0",
+  "updatedAt": "2026-11-30T16:15:00+01:00",
+  "summary": "Del leselisten som lenke eller lagre den som fil, og del en lenke til siden du leser (↗ Del). Bare adresser, titler og sidetall deles: lokale filer og utseende blir hjemme, og den som åpner lenken, beholder sine egne innstillinger."
 }

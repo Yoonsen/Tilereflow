@@ -29,6 +29,9 @@ bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergr
 - **A reading list that remembers:** the last-read item on top, with page and appearance remembered per
   book (an 18th-century blackletter book and a 2001 paperback rarely want the same settings). Local PDFs and
   images are kept in the browser (IndexedDB) so they can be reopened. Nothing leaves the browser.
+- **Share without a server:** send the reading list as a link (the list travels in the URL fragment) or save
+  it as a JSON file, or share a link to the page you are reading. Only public addresses, titles and page
+  numbers are shared; local files and appearance stay behind, and the recipient keeps their own settings.
 - **The page stays the unit:** scroll freely within a page; a new drag past its end (finger, trackpad or
   mouse wheel) turns the page, with an indicator showing when to let go. Momentum never turns a page.
 - **One slider from the page to clean text:** from the original word images to vectorised, recoloured text
