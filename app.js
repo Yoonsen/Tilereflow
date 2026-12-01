@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.16.1";
+  const APP_VERSION = "1.16.2";
   const APP_RELEASE_SUMMARY =
-    "Menyene i leseren er gjennomsiktige med uskarphet bak, så du ser teksten endre seg mens du justerer utseendet. Har du slått på redusert gjennomsiktighet eller økt kontrast i systemet, er de dekkende som før.";
+    "Menyene i leseren er dekkende igjen. Mens du drar i en glider i Aa-menyen, forsvinner resten av menyen, så du ser endringen i teksten klart.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -4916,6 +4916,29 @@
   const openAaSheetBtn = document.getElementById("open-aa-sheet-btn");
   const closeAaSheetBtn = document.getElementById("close-aa-sheet-btn");
   const aaSettingsSheet = document.getElementById("aa-settings-sheet");
+
+  // Mens en glider i skuffen dras, vises bare den glideren, så endringen i teksten bak sees klart
+  function startAppearancePeek(e) {
+    const range = e.target.closest?.(".aa-main-controls input[type=range]");
+    const group = range?.closest(".slider-group");
+    if (!group) return;
+    aaSettingsSheet.classList.add("is-peeking");
+    group.classList.add("is-active-control");
+  }
+  function endAppearancePeek() {
+    if (!aaSettingsSheet?.classList.contains("is-peeking")) return;
+    aaSettingsSheet.classList.remove("is-peeking");
+    aaSettingsSheet.querySelectorAll(".is-active-control").forEach((el) => el.classList.remove("is-active-control"));
+  }
+  if (aaSettingsSheet) {
+    aaSettingsSheet.addEventListener("pointerdown", startAppearancePeek);
+    // «input» holder visningen også om nettleseren avbryter pekerhendelsen under dra
+    aaSettingsSheet.addEventListener("input", (e) => {
+      if (e.target.matches?.("input[type=range]") && e.target.matches(":active")) startAppearancePeek(e);
+    });
+    aaSettingsSheet.addEventListener("change", endAppearancePeek);
+    ["pointerup", "touchend", "touchcancel"].forEach((type) => window.addEventListener(type, endAppearancePeek));
+  }
   const openCropModalBtn = document.getElementById("open-crop-modal-btn");
   const closeCropModalBtn = document.getElementById("close-crop-modal-btn");
   const cropInspectorSheet = document.getElementById("crop-inspector-sheet");
