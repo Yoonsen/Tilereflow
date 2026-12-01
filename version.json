@@ -1,5 +1,5 @@
 {
-  "version": "1.16.0",
-  "updatedAt": "2026-11-30T16:15:00+01:00",
-  "summary": "Del leselisten som lenke eller lagre den som fil, og del en lenke til siden du leser (↗ Del). Bare adresser, titler og sidetall deles: lokale filer og utseende blir hjemme, og den som åpner lenken, beholder sine egne innstillinger."
+  "version": "1.16.1",
+  "updatedAt": "2026-12-01T21:39:00+01:00",
+  "summary": "Menyene i leseren er gjennomsiktige med uskarphet bak, så du ser teksten endre seg mens du justerer utseendet. Har du slått på redusert gjennomsiktighet eller økt kontrast i systemet, er de dekkende som før."
 }

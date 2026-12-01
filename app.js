@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.16.0";
+  const APP_VERSION = "1.16.1";
   const APP_RELEASE_SUMMARY =
-    "Del leselisten som lenke eller lagre den som fil, og del en lenke til siden du leser (↗ Del). Bare adresser, titler og sidetall deles: lokale filer og utseende blir hjemme, og den som åpner lenken, beholder sine egne innstillinger.";
+    "Menyene i leseren er gjennomsiktige med uskarphet bak, så du ser teksten endre seg mens du justerer utseendet. Har du slått på redusert gjennomsiktighet eller økt kontrast i systemet, er de dekkende som før.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
