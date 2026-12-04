@@ -134,9 +134,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.20.0";
+  const APP_VERSION = "1.20.1";
   const APP_RELEASE_SUMMARY =
-    "Loddrett skrift: kinesiske tresnitt og andre tekster i spalter fra høyre mot venstre gjenkjennes, og hvert tegn blir en brikke som flyter vannrett, med vers og avsnitt bevart.";
+    "Kontinuerlig rulling er nå standard: neste side legges inn under den du leser. Foretrekker du én side om gangen, velg «Side for side» under Aa → Flere valg.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -7800,10 +7800,13 @@
     }
   }
 
+  // Leserens eget valg går foran; ellers config.js (standard: kontinuerlig)
+  const defaultContinuous = APP_CONFIG.scrollMode !== "pages";
   try {
-    state.continuousScroll = localStorage.getItem(CONTINUOUS_STORAGE_KEY) === "continuous";
+    const saved = localStorage.getItem(CONTINUOUS_STORAGE_KEY);
+    state.continuousScroll = saved ? saved === "continuous" : defaultContinuous;
   } catch (err) {
-    state.continuousScroll = false;
+    state.continuousScroll = defaultContinuous;
   }
   syncScrollModeButtons();
   scrollModeButtons.forEach((btn) =>

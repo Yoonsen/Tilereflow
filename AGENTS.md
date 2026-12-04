@@ -135,6 +135,8 @@ with its own AI agent. Common recipes:
   Image API 1 and NB get `native.jpg`, others `default.jpg` (`extractCanvasImage` in `app.js`).
 - **Start item and default appearance:** `startItem` and `appearance` in `config.js` (a reader's saved
   choices take precedence; `startItem` is only preloaded while the reading list is empty).
+- **Page turning:** `scrollMode` in `config.js`, `"continuous"` (default) or `"pages"`; a reader's own choice
+  under Aa → Flere valg takes precedence.
 - **Opening something from new code:** call `openDocument(source, meta, { pageIndex, showReader })` rather
   than the loaders directly, so the reading list, page memory and per-book appearance keep working.
 - **No NB search:** `nbSearch: false`.

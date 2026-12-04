@@ -30,6 +30,10 @@ window.PIXEL_REFLOW_CONFIG = {
   // Søkefeltet mot Nasjonalbibliotekets åpne bøker
   nbSearch: true,
 
+  // Bladning for nye lesere: "continuous" (neste side legges inn under, én lang rull) eller
+  // "pages" (én side om gangen, dra forbi slutten for å bla). Leserens eget valg går foran.
+  scrollMode: "continuous",
+
   // Standard utseende for nye lesere (lagrede valg i nettleseren går foran)
   appearance: {
     scale: 0.65, // 0.35–3.5
