@@ -134,9 +134,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.18.1";
+  const APP_VERSION = "1.18.2";
   const APP_RELEASE_SUMMARY =
-    "Fotnoter under en kort skillestrek vises samlet som én bildebrikke nederst på siden. Innholdsfortegnelser og navnelister i spalter flyter som tekst igjen.";
+    "Lettere å bla med musehjul og styreflate: hakk på musehjulet forbi slutten av siden legges sammen, og det holder med kortere rulling for å bla.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -7158,8 +7158,11 @@
   let pageIndicatorTimer = null;
 
   const PULL_THRESHOLD_TOUCH = 110; // px fingeren må dra forbi kanten
-  const PULL_THRESHOLD_WHEEL = 260; // akkumulert deltaY for styreflate/hjul
+  const PULL_THRESHOLD_WHEEL = 160; // akkumulert deltaY for styreflate/hjul (ca. to hakk på et musehjul)
   const WHEEL_GESTURE_GAP_MS = 260; // pause som skiller to rullebevegelser
+  // Et musehjul sender ett hakk om gangen med pauser imellom; hakk forbi kanten innen denne
+  // tiden legges sammen (ellers startet hvert hakk på null, og man måtte snurre fort og mye)
+  const WHEEL_NOTCH_KEEP_MS = 900;
 
   function isScrolledToEnd(dir) {
     if (dir > 0) {
@@ -7276,7 +7279,7 @@
   }, { passive: true });
 
   // Styreflate og musehjul
-  const wheelPull = { lastTime: 0, startedAtTop: false, startedAtBottom: false, pullY: 0, sumX: 0, sumY: 0, swallow: false, idleTimer: null };
+  const wheelPull = { lastTime: 0, startedAtTop: false, startedAtBottom: false, pullY: 0, pullDir: 0, pullTime: 0, sumX: 0, sumY: 0, swallow: false, idleTimer: null };
 
   liquidReader.addEventListener(
     "wheel",
@@ -7291,7 +7294,12 @@
 
       if (newGesture) {
         wheelPull.swallow = false;
-        wheelPull.pullY = 0;
+        // Fortsettelse av et drag forbi kanten (neste hakk på musehjulet): behold fremdriften
+        const sameDir = Math.sign(dy) === wheelPull.pullDir;
+        if (!(sameDir && now - wheelPull.pullTime < WHEEL_NOTCH_KEEP_MS)) {
+          wheelPull.pullY = 0;
+          wheelPull.pullDir = 0;
+        }
         wheelPull.sumX = 0;
         wheelPull.sumY = 0;
         wheelPull.startedAtTop = isScrolledToEnd(-1);
@@ -7303,6 +7311,7 @@
       if (wheelPull.idleTimer) clearTimeout(wheelPull.idleTimer);
       wheelPull.idleTimer = setTimeout(() => {
         wheelPull.pullY = 0;
+        wheelPull.pullDir = 0;
         releasePull();
       }, WHEEL_GESTURE_GAP_MS + 40);
 
@@ -7321,13 +7330,23 @@
       else if (dy < 0 && wheelPull.startedAtTop) dir = -1;
       if (!dir || !canTurnBookPage(dir)) return;
       wheelPull.pullY += Math.abs(dy);
+      wheelPull.pullDir = dir;
+      wheelPull.pullTime = now;
       if (wheelPull.pullY >= PULL_THRESHOLD_WHEEL) {
         wheelPull.swallow = true;
         wheelPull.pullY = 0;
+        wheelPull.pullDir = 0;
         turnBookPage(dir, { fromPull: true });
         return;
       }
       showPull(dir, wheelPull.pullY / PULL_THRESHOLD_WHEEL, "Rull");
+      // Vent på neste hakk før fremdriften nullstilles
+      clearTimeout(wheelPull.idleTimer);
+      wheelPull.idleTimer = setTimeout(() => {
+        wheelPull.pullY = 0;
+        wheelPull.pullDir = 0;
+        releasePull();
+      }, WHEEL_NOTCH_KEEP_MS);
     },
     { passive: true }
   );

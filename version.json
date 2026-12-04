@@ -1,5 +1,5 @@
 {
-  "version": "1.18.1",
-  "updatedAt": "2026-12-04T14:30:00+01:00",
-  "summary": "Fotnoter under en kort skillestrek vises samlet som én bildebrikke nederst på siden. Innholdsfortegnelser og navnelister i spalter flyter som tekst igjen."
+  "version": "1.18.2",
+  "updatedAt": "2026-12-04T14:40:00+01:00",
+  "summary": "Lettere å bla med musehjul og styreflate: hakk på musehjulet forbi slutten av siden legges sammen, og det holder med kortere rulling for å bla."
 }
