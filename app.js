@@ -134,9 +134,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.20.1";
+  const APP_VERSION = "1.20.2";
   const APP_RELEASE_SUMMARY =
-    "Kontinuerlig rulling er nå standard: neste side legges inn under den du leser. Foretrekker du én side om gangen, velg «Side for side» under Aa → Flere valg.";
+    "Ny hylle, «Andre skriftsystemer», med Huayan jing: en kinesisk sutra trykt i tresnitt på rull, fra John Rylands Library i Manchester. Tegnene i de loddrette spaltene flyter vannrett.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();

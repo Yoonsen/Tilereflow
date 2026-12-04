@@ -114,7 +114,7 @@ PDF from `python3 dev/make-test-pdf.py tmp/test-twocol.pdf` (open `/tmp/test-two
 expect title and subtitle as full-width blocks, intact left margins and stitched hyphens such as "projection"). No ordinary NB book page may be
 split into several blocks (`state.detectedTextBlocks` must be empty), and none may be read as vertical script
 (`state.detectedVertical` must be false). Vertical script: the woodblock-printed *Huayan jing* scroll at
-Manchester (`https://www.digitalcollections.manchester.ac.uk/iiif/PR-CHCR-00459`, CC BY-NC 4.0), index 2 and 7
+Manchester (shelf "Andre skriftsystemer", `https://www.digitalcollections.manchester.ac.uk/iiif/PR-CHCR-00459`, CC BY-NC 4.0), index 2 and 7
 (verse in 7 + 7 characters, prose columns), 1 (illustration, must not be vertical) and 13 (glossary with
 small double-column notes).
 

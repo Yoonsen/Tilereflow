@@ -81,6 +81,23 @@ window.PIXEL_REFLOW_CONFIG = {
       ],
     },
     {
+      title: "Andre skriftsystemer",
+      hint: "Fra John Rylands Library, Manchester, via IIIF",
+      items: [
+        {
+          id: "manchester-huayan-jing",
+          title: "Huayan jing 華嚴經",
+          author: "John Rylands Library, Manchester",
+          tag: "Kinesisk • loddrett",
+          note: "Buddhistisk sutra, tresnitt på rull, Ming/Qing (CC BY-NC 4.0)",
+          source: { manifest: "https://www.digitalcollections.manchester.ac.uk/iiif/PR-CHCR-00459" },
+          startPage: 2,
+          cover:
+            "https://image.digitalcollections.manchester.ac.uk/iiif/PR-CHCR-00459-000-00003.jp2/4400,250,2000,3150/,220/0/default.jpg",
+        },
+      ],
+    },
+    {
       title: "Håndskrift",
       hidden: true, // brukes av dev/debug-console.js (regression); sett til false for å vise hylla
       hint: "Fra Wellcome Collection via IIIF",
