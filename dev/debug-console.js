@@ -60,11 +60,16 @@ export function measure() {
   const within = [];
   for (let i = 0; i < L.length; i++) {
     const ws = L[i].words;
-    const bs = ws.map(base);
+    // Leseren midtstiller ordene, så grunnlinjen sammenlignes målt fra midten av utklippet
+    const fromMid = (wd) => {
+      const b = base(wd);
+      return b == null ? null : b - wd.h / 2;
+    };
+    const bs = ws.map(fromMid);
     for (let j = 1; j < ws.length; j++) if (bs[j] != null && bs[j - 1] != null) within.push(bs[j] - bs[j - 1]);
     if (i + 1 < L.length && !L[i + 1].isParagraphStart) {
       const a = bs[bs.length - 1];
-      const b = base(L[i + 1].words[0]);
+      const b = fromMid(L[i + 1].words[0]);
       if (a != null && b != null) diffs.push({ line: i, d: b - a });
     }
   }

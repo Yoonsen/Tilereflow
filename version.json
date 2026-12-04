@@ -1,5 +1,5 @@
 {
-  "version": "1.16.3",
-  "updatedAt": "2026-12-04T12:31:00+01:00",
-  "summary": "Jevnere rulling og mindre minnebruk: den rensede teksten tegnes i den oppløsningen skjermen faktisk trenger, ikke alltid i 4×. Rettet frys i Safari på iPhone etter noen sideskift."
+  "version": "1.16.4",
+  "updatedAt": "2026-12-04T12:53:00+01:00",
+  "summary": "Overskrifter og store bokstaver kuttes ikke lenger: utklippene utvides når blekket rekker lenger enn vanlig linjehøyde, og titler i store typer deles ikke på tvers. Linjeavstanden i brødteksten er uendret."
 }

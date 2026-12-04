@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.16.3";
+  const APP_VERSION = "1.16.4";
   const APP_RELEASE_SUMMARY =
-    "Jevnere rulling og mindre minnebruk: den rensede teksten tegnes i den oppløsningen skjermen faktisk trenger, ikke alltid i 4×. Rettet frys i Safari på iPhone etter noen sideskift.";
+    "Overskrifter og store bokstaver kuttes ikke lenger: utklippene utvides når blekket rekker lenger enn vanlig linjehøyde, og titler i store typer deles ikke på tvers. Linjeavstanden i brødteksten er uendret.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -1710,6 +1710,32 @@
         ? tallHeights[Math.floor(tallHeights.length * 0.35)]
         : 28;
 
+    /**
+     * En linje med svært stor skrift (tittel, overskrift i versaler) har også et tynt punkt
+     * midt i bokstavene, og ble delt på tvers (Sult s. 8, «SULT»). Mellom to linjer fortsetter
+     * nesten ingen strek gjennom dalen; i store bokstaver går stammene (U, L, T) tvers gjennom.
+     * Sant når minst 30 % av blekk-kolonnene i raden er sammenhengende strek et godt stykke
+     * både over og under.
+     */
+    function strokesCrossRow(r) {
+      const reach = Math.max(4, Math.round(refSingleH * 0.35));
+      if (r - reach < 0 || r + reach >= roiH) return false;
+      let inkCols = 0;
+      let crossing = 0;
+      for (let c = 0; c < roiW; c++) {
+        const col = x0 + c;
+        if (state.gray[(y0 + r) * fullW + col] >= inkThreshold) continue;
+        inkCols++;
+        let k = 1;
+        while (k <= reach && state.gray[(y0 + r - k) * fullW + col] < inkThreshold) k++;
+        if (k <= reach) continue;
+        k = 1;
+        while (k <= reach && state.gray[(y0 + r + k) * fullW + col] < inkThreshold) k++;
+        if (k > reach) crossing++;
+      }
+      return inkCols >= 3 && crossing >= inkCols * 0.3;
+    }
+
     function splitMultiLineBand(top, bottom) {
       const bh = bottom - top + 1;
       if (bh < refSingleH * 1.65) {
@@ -1738,7 +1764,7 @@
       for (let r = minR + 1; r <= bottom; r++) {
         if (smoothRows[r] > peakBot) peakBot = smoothRows[r];
       }
-      if (minVal <= Math.min(peakTop, peakBot) * 0.45) {
+      if (minVal <= Math.min(peakTop, peakBot) * 0.45 && !strokesCrossRow(minR)) {
         return [
           ...splitMultiLineBand(top, minR - 1),
           ...splitMultiLineBand(minR + 1, bottom),
@@ -2569,6 +2595,53 @@
           const idealTop = Math.round(wObj.yCoreLocal - paddedHalfTop);
           wObj.y = Math.max(y0, Math.min(maxWordY, idealTop));
         }
+
+        // Den faste høyden rundt grunnlinjen er regnet ut fra sidens mediane linjehøyde. I en
+        // overskrift med store bokstaver ligger nesten alt blekket over grunnlinjen, og toppen
+        // ble klippet (Sult s. 10, «FØRSTE STYKKE»). Mål hvor langt blekket i båndet rekker
+        // utenfor utklippene, og utvid alle ordene på linjen like mye over og under: leseren
+        // midtstiller ordene, så grunnlinjen står da like langt fra midten som før.
+        let overshoot = 0;
+        for (const wObj of lineWords) {
+          const slope = wObj.localSlope || 0;
+          const midC = wObj.shearMidC ?? (wObj.w - 1) / 2;
+          const boxTop = wObj.y;
+          const boxBottom = wObj.y + normH - 1;
+          for (let c = 0; c < wObj.w; c++) {
+            const col = wObj.x + c;
+            const dy = (c - midC) * slope;
+            for (let y = absTop; y < boxTop + dy; y++) {
+              if (state.gray[y * fullW + col] < inkThreshold) {
+                overshoot = Math.max(overshoot, boxTop + dy - y);
+                break;
+              }
+            }
+            for (let y = absBottom; y > boxBottom + dy; y--) {
+              if (state.gray[y * fullW + col] < inkThreshold) {
+                overshoot = Math.max(overshoot, y - boxBottom - dy);
+                break;
+              }
+            }
+          }
+        }
+        if (overshoot >= 1) {
+          const extra = Math.min(bandH, Math.ceil(overshoot) + 2);
+          // I brødtekst er det bare enkelttegn som stikker litt utenfor; da skal linjen ikke
+          // få større linjeavstand i leseren. Luften trekkes inn med negativ marg (collapseY),
+          // og bare overskudd utover 15 % av utklippshøyden får egen plass (overskrifter).
+          const visible = Math.max(0, Math.min(extra, Math.ceil(overshoot - normH * 0.15)));
+          for (const wObj of lineWords) {
+            wObj.collapseY = extra - visible;
+            const top = Math.max(y0, wObj.y - extra);
+            // Den ekstra luften kan nå inn i nabolinjene (tett satte titler). Behold det den
+            // faste høyden dekket (underlengder kan ligge under båndet) og linjens bånd;
+            // resten av utvidelsen blankes ut.
+            wObj.bandY0 = Math.min(absTop - 1, wObj.y);
+            wObj.bandY1 = Math.max(absBottom + 1, wObj.y + normH - 1);
+            wObj.h = Math.min(y1 - top, wObj.y + normH + extra - top);
+            wObj.y = top;
+          }
+        }
       }
 
       // Høye linjer (sammenslått formel, stor overskrift, summetegn): utklippet dekker hele
@@ -3373,6 +3446,9 @@
     const raw = new Float32Array(w * h);
     const slope = state.useDejaggBaseline ? (word.localSlope || 0) : 0;
     const paperFallback = state.paperMedianLum || 235;
+    // Utvidede utklipp (se bandY0/bandY1 i segmentRegion): rader utenfor linjens bånd er papir
+    const outsideBand = (y) =>
+      word.bandY0 != null && (y < word.bandY0 || y > word.bandY1);
     const maskHyphen =
       word.joinWithNextWord &&
       word.hyphenBox &&
@@ -3387,6 +3463,10 @@
         const dy = (c - midC) * slope;
         for (let r = 0; r < h; r++) {
           const sy = word.y + r + dy;
+          if (outsideBand(sy)) {
+            raw[r * w + c] = paperFallback;
+            continue;
+          }
           if (
             maskHyphen &&
             absX >= maskHyphen.x0 &&
@@ -3415,6 +3495,10 @@
         const absY = word.y + r;
         const srcRow = absY * fullW + word.x;
         const dstRow = r * w;
+        if (outsideBand(absY)) {
+          raw.fill(paperFallback, dstRow, dstRow + w);
+          continue;
+        }
         for (let c = 0; c < w; c++) {
           const absX = word.x + c;
           if (
@@ -3742,6 +3826,19 @@
     } else {
       wCtx.drawImage(sourceCanvas, word.x, word.y, word.w, word.h, 0, 0, word.w, word.h);
     }
+    // Utvidede utklipp: dekk over det som hører til nabolinjene (utenfor linjens bånd)
+    if (word.bandY0 != null) {
+      const midC = word.shearMidC ?? (word.w - 1) * 0.5;
+      wCtx.fillStyle = state.sampledPaperHex || "#f8f4e8";
+      for (let c = 0; c < word.w; c += 2) {
+        const sliceW = Math.min(2, word.w - c);
+        const dy = Math.abs(slope) > 0.003 ? ((c + sliceW * 0.5) - midC) * slope : 0;
+        const topRows = Math.ceil(word.bandY0 - word.y - dy);
+        const bottomStart = Math.floor(word.bandY1 - word.y - dy) + 1;
+        if (topRows > 0) wCtx.fillRect(c, 0, sliceW, topRows);
+        if (bottomStart < word.h) wCtx.fillRect(c, bottomStart, sliceW, word.h - bottomStart);
+      }
+    }
   }
 
   /**
@@ -3959,6 +4056,10 @@
     // Uavrundet bredde: da blir høyden (bredde × sideforhold) eksakt h × skala for alle ord,
     // også smale ord som «i», og grunnlinjene holder seg på linje.
     const cssW = `${(word.w * state.scaleFactor).toFixed(3)}px`;
+    if (word.collapseY) {
+      stack.dataset.collapseY = String(word.collapseY);
+      stack.style.marginBlock = `${(-word.collapseY * state.scaleFactor).toFixed(2)}px`;
+    }
     for (const layer of ["orig", "ink"]) {
       const c = document.createElement("canvas");
       c.className = `word-${layer}`;
@@ -4364,6 +4465,10 @@
         c.style.width = `${Math.round(origW * state.scaleFactor)}px`;
         c.style.height = `${Math.round(origH * state.scaleFactor)}px`;
       }
+    });
+    liquidReader.querySelectorAll(".word-stack[data-collapse-y]").forEach((stack) => {
+      const collapse = Number(stack.dataset.collapseY);
+      stack.style.marginBlock = `${(-collapse * state.scaleFactor).toFixed(2)}px`;
     });
     updateReaderSpacingVariables();
   }
