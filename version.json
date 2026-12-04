@@ -1,5 +1,5 @@
 {
-  "version": "1.19.0",
-  "updatedAt": "2026-12-04T17:30:00+01:00",
-  "summary": "Kontinuerlig rulling som valg (Aa → Flere valg → Bla: Kontinuerlig): neste side legges inn under den du leser, med et diskret sideskille, og sidetallet og leselisten følger siden du ser på."
+  "version": "1.20.0",
+  "updatedAt": "2026-12-04T19:00:00+01:00",
+  "summary": "Loddrett skrift: kinesiske tresnitt og andre tekster i spalter fra høyre mot venstre gjenkjennes, og hvert tegn blir en brikke som flyter vannrett, med vers og avsnitt bevart."
 }

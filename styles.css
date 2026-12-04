@@ -2199,3 +2199,17 @@ input[type="text"] {
   border-block-start: 1px solid currentColor;
   opacity: 0.5;
 }
+
+/* Loddrett skrift (kinesisk o.l.): hvert tegn er en brikke, og tegnene står tett som i originalen */
+.liquid-reader.square-script {
+  column-gap: 0;
+}
+
+.liquid-reader.square-script .word-token.cjk-space-before {
+  margin-inline-start: calc(var(--liquid-word-gap, 0.55rem) * 2);
+}
+
+/* Med originalens spalter som egne rader trengs ikke versmellomrommet først på raden */
+.liquid-reader.square-script.preserve-original-lines .liquid-line-break + .cjk-space-before {
+  margin-inline-start: 0;
+}

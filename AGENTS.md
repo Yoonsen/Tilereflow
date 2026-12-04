@@ -38,7 +38,9 @@ Sections in `app.js` (find them with `grep -n '^  // [0-9]\.' app.js`):
    then multi-level XY-cut in `refineTextRegions`), line and word segmentation (`segmentRegion`);
    3b. figures and tables as image tiles (`detectFigures`: horizontal rules with column gutters, ink no
    text word covers, colour or greyscale-photo cells, and footnotes below a short separator rule;
-   `placeFiguresInLines`)
+   `placeFiguresInLines`); 3c. vertical script (`segmentVerticalPage`: Chinese and other text in columns
+   read right to left; each column becomes a line and each character a word, cut on a character grid
+   found by autocorrelation; runs before the horizontal segmentation and returns null for ordinary pages)
 4. Overlay drawing of word boxes and the crop
 5. Word rendering and vector tracing (`drawWordTokenCanvas`, `traceMode`)
 6. Interactive crop selection
@@ -110,7 +112,11 @@ small italic type `…2006082300044` 12. Two-page opening with handwriting: Well
 "Manuskripter"), page 4. Two columns: the built-in "Norsk Folkeblad" demo, and a born-digital two-column
 PDF from `python3 dev/make-test-pdf.py tmp/test-twocol.pdf` (open `/tmp/test-twocol.pdf` in the link field;
 expect title and subtitle as full-width blocks, intact left margins and stitched hyphens such as "projection"). No ordinary NB book page may be
-split into several blocks (`state.detectedTextBlocks` must be empty).
+split into several blocks (`state.detectedTextBlocks` must be empty), and none may be read as vertical script
+(`state.detectedVertical` must be false). Vertical script: the woodblock-printed *Huayan jing* scroll at
+Manchester (`https://www.digitalcollections.manchester.ac.uk/iiif/PR-CHCR-00459`, CC BY-NC 4.0), index 2 and 7
+(verse in 7 + 7 characters, prose columns), 1 (illustration, must not be vertical) and 13 (glossary with
+small double-column notes).
 
 ## Adapting the app (local variants)
 
@@ -144,7 +150,9 @@ with its own AI agent. Common recipes:
 Known limitations: handwriting with slanted or curved lines produces fragments (lines are sought
 horizontally); a headline spanning two columns is split if its word gap falls in the column gutter;
 hyphenated words are not stitched across columns or pages; figures and tables in PDFs are not yet kept as
-image tiles (very tall blocks are dropped by the line finder).
+image tiles (very tall blocks are dropped by the line finder). Vertical script: small double-column notes
+inside a column (warichu) stay together as one tile, horizontally set CJK text is not yet treated as square
+characters, and printer's marks in the narrow seams between columns are left out.
 
 ## Technical constraints
 

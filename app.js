@@ -134,9 +134,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.19.0";
+  const APP_VERSION = "1.20.0";
   const APP_RELEASE_SUMMARY =
-    "Kontinuerlig rulling som valg (Aa → Flere valg → Bla: Kontinuerlig): neste side legges inn under den du leser, med et diskret sideskille, og sidetallet og leselisten følger siden du ser på.";
+    "Loddrett skrift: kinesiske tresnitt og andre tekster i spalter fra høyre mot venstre gjenkjennes, og hvert tegn blir en brikke som flyter vannrett, med vers og avsnitt bevart.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -3485,6 +3485,321 @@
     return { r: pct(rs), g: pct(gs), b: pct(bs) };
   }
 
+  // =========================================================================
+  // 3c. LODDRETT SKRIFT: SPALTER FRA HØYRE MOT VENSTRE (KINESISK, JAPANSK, KOREANSK)
+  // =========================================================================
+  /**
+   * Kinesiske tegn står hvert i sin egen firkant, og eldre trykk settes i loddrette spalter
+   * som leses fra høyre mot venstre. Her blir hver spalte en «linje» og hvert tegn et «ord»,
+   * slik at leseren kan flyte tegnene vannrett uten å kjenne igjen et eneste av dem.
+   *
+   * Spaltene finnes med en loddrett projeksjon (tomme striper mellom spaltene), tegnene med en
+   * vannrett projeksjon inne i hver spalte. Tegn med luft inni seg (三, 川, 呂) slås sammen
+   * så lenge de får plass i én firkant (spaltebredden er tegnets størrelse).
+   *
+   * Returnerer null når siden ikke ser ut som loddrett skrift (minst fire smale, høye spalter
+   * med omtrent kvadratiske tegn), med mindre force er satt.
+   */
+  function segmentVerticalPage(region, inkThreshold, force = false) {
+    const W = sourceCanvas.width;
+    const H = sourceCanvas.height;
+    const g = state.gray;
+    if (!g || !W || !H) return null;
+    const rx0 = region ? Math.max(0, Math.round(region.x)) : 0;
+    const ry0 = region ? Math.max(0, Math.round(region.y)) : 0;
+    const rx1 = region ? Math.min(W, Math.round(region.x + region.w)) : W;
+    const ry1 = region ? Math.min(H, Math.round(region.y + region.h)) : H;
+    const rw = rx1 - rx0;
+    if (rw < 40 || ry1 - ry0 < 40) return null;
+
+    // Rader med blekk over nesten hele bredden (mørk bakgrunn) eller med lange vannrette løp
+    // (rammestreker over og under spaltene) telles ikke. Et tegn er aldri bredere enn sin spalte.
+    const rowOk = new Uint8Array(H);
+    const ruleRun = Math.max(30, rw * 0.08);
+    for (let y = ry0; y < ry1; y++) {
+      const off = y * W;
+      let ink = 0;
+      let run = 0;
+      let best = 0;
+      for (let x = rx0; x < rx1; x++) {
+        if (g[off + x] < inkThreshold) {
+          ink++;
+          run++;
+          if (run > best) best = run;
+        } else {
+          run = 0;
+        }
+      }
+      rowOk[y] = ink < rw * 0.45 && best < ruleRun ? 1 : 0;
+    }
+    // Kantutjevnede rader rett ved en strek hører til streken
+    const rowRule = rowOk.slice();
+    for (let y = ry0 + 1; y < ry1 - 1; y++) {
+      if (rowRule[y] && (!rowRule[y - 1] || !rowRule[y + 1])) rowOk[y] = 0;
+    }
+    const colInk = new Uint32Array(W);
+    for (let y = ry0; y < ry1; y++) {
+      if (!rowOk[y]) continue;
+      const off = y * W;
+      for (let x = rx0; x < rx1; x++) if (g[off + x] < inkThreshold) colInk[x]++;
+    }
+    const sortedCols = Array.from(colInk.subarray(rx0, rx1)).sort((a, b) => a - b);
+    const floor = sortedCols[Math.floor(sortedCols.length * 0.1)];
+    const peak = sortedCols[Math.floor(sortedCols.length * 0.98)];
+    if (peak - floor < 8) return null;
+    // Mellom spaltene skal papiret være tomt (ikke kornete papir eller støy over hele siden)
+    let okRows = 0;
+    for (let y = ry0; y < ry1; y++) okRows += rowOk[y];
+    if (!force && floor > Math.max(2, okRows * 0.02)) return null;
+    const colThr = floor + Math.max(2, (peak - floor) * 0.04);
+
+    // Sammenhengende striper med blekk (hull på 1–2 px tåles)
+    const runs = [];
+    let start = -1;
+    let lastInk = -10;
+    for (let x = rx0; x <= rx1; x++) {
+      const ink = x < rx1 && colInk[x] > colThr;
+      if (ink) {
+        if (start < 0 || x - lastInk > 3) {
+          if (start >= 0) runs.push({ x0: start, x1: lastInk });
+          start = x;
+        }
+        lastInk = x;
+      }
+    }
+    if (start >= 0) runs.push({ x0: start, x1: lastInk });
+    if (runs.length < 4 && !force) return null;
+    for (const r of runs) r.w = r.x1 - r.x0 + 1;
+
+    // Typisk spaltebredde: median av de bredeste stripene (smale streker og noter holdes utenfor)
+    const widths = runs.map((r) => r.w).sort((a, b) => a - b);
+    const q75 = widths[Math.floor(widths.length * 0.75)] || 0;
+    const wide = widths.filter((w) => w >= q75 * 0.45);
+    const colW = wide[Math.floor(wide.length / 2)] || 0;
+    if (colW < Math.max(8, W * 0.012)) return null;
+    const textCols = runs.filter((r) => r.w >= colW * 0.55 && r.w <= colW * 1.7);
+    if (textCols.length < 4 && !force) return null;
+
+    // Radprofil (blekk per rad) i hver spalte
+    const profiles = [];
+    for (const col of textCols) {
+      const prof = new Uint16Array(ry1 - ry0);
+      let top = -1;
+      let bottom = -1;
+      for (let y = ry0; y < ry1; y++) {
+        if (!rowOk[y]) continue;
+        const off = y * W;
+        let ink = 0;
+        for (let x = col.x0; x <= col.x1; x++) if (g[off + x] < inkThreshold) ink++;
+        prof[y - ry0] = ink;
+        if (ink > 0) {
+          if (top < 0) top = y;
+          bottom = y;
+        }
+      }
+      if (top >= 0) profiles.push({ col, prof, top, bottom });
+    }
+    if (profiles.length < 4 && !force) return null;
+
+    // Tegnavstanden langs spaltene (felles for siden): autokorrelasjon av radprofilene.
+    // Tresnitt og blysats står i et fast rutenett, så dette er sikrere enn å lete etter
+    // tomme rader (三, 川 og 二 har luft inni seg, og 一 er nesten bare luft).
+    const minLag = Math.max(4, Math.round(colW * 0.7));
+    const maxLag = Math.max(minLag + 1, Math.round(colW * 1.6));
+    let bestLag = colW;
+    let bestScore = -Infinity;
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      let sum = 0;
+      let n = 0;
+      for (const pr of profiles) {
+        const a = pr.top - ry0;
+        const b = pr.bottom - ry0;
+        let mean = 0;
+        for (let i = a; i <= b; i++) mean += pr.prof[i];
+        mean /= Math.max(1, b - a + 1);
+        for (let i = a; i + lag <= b; i++) {
+          sum += (pr.prof[i] - mean) * (pr.prof[i + lag] - mean);
+          n++;
+        }
+      }
+      const score = n > 0 ? sum / n : -Infinity;
+      if (score > bestScore) {
+        bestScore = score;
+        bestLag = lag;
+      }
+    }
+    const pitchY = bestLag;
+
+    const maxCells = 6000; // øvre grense mot frys
+    let cellCount = 0;
+    const columns = [];
+    for (const { col, prof, top, bottom } of profiles) {
+      const at = (y) => (y >= ry0 && y < ry1 ? prof[y - ry0] : 0);
+      // Rutenettets fase: skillelinjene skal gå gjennom så lite blekk som mulig
+      let bestOff = 0;
+      let bestInk = Infinity;
+      for (let o = -Math.floor(pitchY / 2); o < Math.ceil(pitchY / 2); o++) {
+        let ink = 0;
+        let k = 0;
+        for (let y = top + o; y <= bottom + pitchY; y += pitchY, k++) ink += at(y);
+        const avg = ink / Math.max(1, k);
+        if (avg < bestInk) {
+          bestInk = avg;
+          bestOff = o;
+        }
+      }
+      // Skillelinjer, hver flyttet til raden med minst blekk i nærheten
+      const snap = Math.max(1, Math.round(pitchY * 0.25));
+      const cuts = [];
+      for (let y = top + bestOff - pitchY; y <= bottom + pitchY; y += pitchY) {
+        let by = y;
+        let bInk = Infinity;
+        for (let d = -snap; d <= snap; d++) {
+          const v = at(y + d);
+          if (v < bInk || (v === bInk && Math.abs(d) < Math.abs(by - y))) {
+            bInk = v;
+            by = y + d;
+          }
+        }
+        if (cuts.length === 0 || by > cuts[cuts.length - 1]) cuts.push(by);
+      }
+      const chars = [];
+      let emptyBefore = 0;
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const c0 = Math.max(ry0, cuts[i] + 1);
+        const c1 = Math.min(ry1 - 1, cuts[i + 1]);
+        let mass = 0;
+        let y0 = -1;
+        let y1 = -1;
+        let minX = col.x1;
+        let maxX = col.x0;
+        for (let y = c0; y <= c1; y++) {
+          if (!rowOk[y]) continue;
+          const off = y * W;
+          let rowInk = 0;
+          for (let x = col.x0; x <= col.x1; x++) {
+            if (g[off + x] < inkThreshold) {
+              rowInk++;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+            }
+          }
+          if (rowInk > 0) {
+            if (y0 < 0) y0 = y;
+            y1 = y;
+            mass += rowInk;
+          }
+        }
+        if (mass < Math.max(4, colW * colW * 0.015)) {
+          if (chars.length > 0) emptyBefore++; // tom rute (støv regnes som tom)
+          continue;
+        }
+        // Rest av en skrå rammestrek: tynn, og rett inntil en strek-rad (et ekte 一 står midt i ruten)
+        if (y1 - y0 + 1 <= pitchY * 0.25) {
+          let nearRule = false;
+          for (let y = Math.max(ry0, y0 - 3); y <= Math.min(ry1 - 1, y1 + 3) && !nearRule; y++) {
+            if (!rowOk[y]) nearRule = true;
+          }
+          if (nearRule) continue;
+        }
+        chars.push({ y0, y1, minX, maxX, mass, spaceBefore: emptyBefore > 0 });
+        emptyBefore = 0;
+      }
+      cellCount += chars.length;
+      if (cellCount > maxCells) return null;
+      if (chars.length > 0) columns.push({ ...col, pitch: pitchY, chars });
+    }
+    if (columns.length < 4 && !force) return null;
+
+    // Kontroll: høye spalter med omtrent kvadratiske tegn (ikke tallkolonner i en tabell)
+    const ratios = [];
+    for (const c of columns) for (const ch of c.chars) ratios.push((ch.y1 - ch.y0 + 1) / c.pitch);
+    ratios.sort((a, b) => a - b);
+    const medRatio = ratios[Math.floor(ratios.length / 2)] || 0;
+    const counts = columns.map((c) => c.chars.length).sort((a, b) => a - b);
+    const medCount = counts[Math.floor(counts.length / 2)] || 0;
+    const squareCells = colW / pitchY >= 0.6 && colW / pitchY <= 1.5;
+    if (!force && (medRatio < 0.45 || medRatio > 1.5 || medCount < 4 || !squareCells)) return null;
+
+    // Leserekkefølge: spaltene fra høyre mot venstre, tegnene ovenfra og ned
+    columns.sort((a, b) => b.x0 - a.x0);
+    const tops = columns.map((c) => c.chars[0].y0).sort((a, b) => a - b);
+    const bottoms = columns.map((c) => c.chars[c.chars.length - 1].y1).sort((a, b) => a - b);
+    const typTop = tops[Math.floor(tops.length * 0.2)];
+    const typBottom = bottoms[Math.floor(bottoms.length * 0.8)];
+
+    const lines = [];
+    const words = [];
+    let paragraphCount = 0;
+    let prevEndedEarly = false;
+    const pad = 2;
+    for (const col of columns) {
+      const p = col.pitch;
+      const lineWords = [];
+      let prevChar = null;
+      for (const ch of col.chars) {
+        const x = Math.max(0, col.x0 - pad);
+        const y = Math.max(0, ch.y0 - pad);
+        const w = Math.min(W, col.x1 + pad + 1) - x;
+        const h = Math.min(H, ch.y1 + pad + 1) - y;
+        const word = {
+          id: words.length + 1,
+          lineIndex: lines.length,
+          x,
+          y,
+          w,
+          h,
+          tightY: ch.y0,
+          tightH: ch.y1 - ch.y0 + 1,
+          rawYCore: y + h / 2,
+          yCoreLocal: y + h / 2,
+          localSlope: 0,
+          inkMass: Math.max(1, ch.mass),
+          spanLeft: col.x0,
+          spanRight: col.x1,
+          hasTrailingHyphen: false,
+          wWithoutHyphen: w,
+          joinWithNextWord: null,
+          joinedToPrevWord: null,
+          isCjk: true,
+          // Tom firkant i spalten (mellom to verslinjer, foran en ny setning): mellomrom i flyten
+          cjkSpaceBefore: Boolean(prevChar && ch.spaceBefore),
+        };
+        prevChar = ch;
+        lineWords.push(word);
+        words.push(word);
+      }
+      const first = col.chars[0];
+      const last = col.chars[col.chars.length - 1];
+      const indented = first.y0 - typTop > p * 0.7;
+      const isParagraphStart = lines.length > 0 && (indented || prevEndedEarly);
+      if (isParagraphStart || lines.length === 0) paragraphCount++;
+      prevEndedEarly = typBottom - last.y1 > p * 1.2;
+      lines.push({
+        lineIndex: lines.length,
+        yTop: first.y0,
+        yBottom: last.y1,
+        yCore: (first.y0 + last.y1) / 2,
+        baseline: last.y1,
+        gapFromPrev: 0,
+        leftEdge: col.x0,
+        rightEdge: col.x1,
+        isParagraphStart,
+        hasFirstLineIndent: indented,
+        isVertical: true,
+        words: lineWords,
+      });
+    }
+    // Vers: en spalte med tomme ruter inni seg er verslinjer, så spalteskiftet er også et
+    // versskifte og får mellomrom i fri flyt (prosa fortsetter uten mellomrom over spalteskiftet)
+    const hasSpace = (line) => line.words.some((w) => w.cjkSpaceBefore);
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i].isParagraphStart || lines[i].words.length === 0) continue;
+      if (hasSpace(lines[i]) || hasSpace(lines[i - 1])) lines[i].words[0].cjkSpaceBefore = true;
+    }
+    return { lines, words, paragraphCount, hyphenJoinCount: 0, medianLineHeight: colW };
+  }
+
   function runSegmentationAndRender() {
     if (!state.gray || !state.sourceImageData) return;
 
@@ -3493,6 +3808,30 @@
       25,
       Math.min(235, state.otsuThreshold + state.contrastOffset)
     );
+
+    // Loddrett skrift (spalter fra høyre mot venstre) har sin egen segmentering
+    const vertical =
+      state.writingMode === "horizontal"
+        ? null
+        : segmentVerticalPage(state.cropRect, inkThreshold, state.writingMode === "vertical");
+    state.detectedVertical = Boolean(vertical);
+    if (vertical) {
+      vertical.words.forEach((w, i) => {
+        w.id = i + 1;
+      });
+      state.detectedTextBlocks = [];
+      state.detectedFigures = [];
+      state.detectedParagraphCount = vertical.paragraphCount;
+      state.detectedHyphenJoinCount = 0;
+      state.detectedLines = vertical.lines;
+      state.medianLineHeight = vertical.medianLineHeight;
+      state.detectedWords = vertical.words;
+      state.cropPaperRgb = measureCropPaperLum(vertical.words, inkThreshold);
+      drawOverlayBoxes();
+      renderLiquidWords(inkThreshold);
+      updateStatsBar();
+      return;
+    }
 
     // Manuelt utsnitt går foran; ellers del siden i tekstblokker (spalter / oppslag)
     const regions = state.cropRect
@@ -5026,6 +5365,8 @@
     const place = beginContinuousRender();
     state.inkPending = state.cleanMix <= 0;
     state.inkScaleDrawn = inkRenderScale();
+    // Tegn i firkanter står tett: ingen ordmellomrom mellom brikkene
+    liquidReader.classList.toggle("square-script", Boolean(state.detectedVertical));
     applyAppearanceVariables();
     updateReaderSpacingVariables();
 
@@ -5088,6 +5429,7 @@
         if (word.joinedToPrevWord) {
           token.classList.add("hyphen-orig-next-part");
         }
+        if (word.cjkSpaceBefore) token.classList.add("cjk-space-before");
         if (state.selectedWord && state.selectedWord.id === word.id) {
           token.classList.add("active-word");
         }

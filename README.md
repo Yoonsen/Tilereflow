@@ -28,6 +28,9 @@ bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergr
 - **Readable reflow:** words are levelled against a locally fitted baseline, end-of-line hyphens are detected
   geometrically (including double blackletter hyphens) and stitched across line breaks, and no word tile is
   ever wider than the screen (WCAG 1.4.10 Reflow at 320 px).
+- **Vertical script:** Chinese woodblock prints and other text set in columns read right to left are found
+  automatically; each character becomes a tile and the characters flow horizontally, keeping verse lines and
+  paragraphs. No character is recognised: the unit is simply the square the script itself draws.
 - **A reading list that remembers:** the last-read item on top, with page and appearance remembered per
   book (an 18th-century blackletter book and a 2001 paperback rarely want the same settings). Local PDFs and
   images are kept in the browser (IndexedDB) so they can be reopened. Nothing leaves the browser.
