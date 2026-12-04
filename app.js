@@ -134,9 +134,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.18.0";
+  const APP_VERSION = "1.18.1";
   const APP_RELEASE_SUMMARY =
-    "Sider med flere spalter og figurer leses i riktig rekkefølge, også når en figur går over to av tre spalter. Fargeillustrasjoner og fotografier blir hele bilder.";
+    "Fotnoter under en kort skillestrek vises samlet som én bildebrikke nederst på siden. Innholdsfortegnelser og navnelister i spalter flyter som tekst igjen.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -3522,7 +3522,9 @@
       }
     }
     // Figurer og tabeller (ikke ved manuelt utsnitt) tas ut av tekstflyten og vises som bilder
-    const figures = state.cropRect ? [] : detectFigures(lines, inkThreshold, medianLineHeight);
+    const figures = state.cropRect
+      ? []
+      : detectFigures(lines, inkThreshold, medianLineHeight, regions.filter(Boolean));
     if (figures.length > 0) {
       const kept = placeFiguresInLines(lines, figures);
       lines.length = 0;
@@ -3576,7 +3578,7 @@
    * Returnerer [{ x, y, w, h, kind: "table" | "figure" }] i kildepiksler. Alt arbeid er lineært
    * i antall piksler eller ruter (ingen løkker uten øvre grense).
    */
-  function detectFigures(lines, inkThreshold, medH) {
+  function detectFigures(lines, inkThreshold, medH, regions = null) {
     const W = sourceCanvas.width;
     const H = sourceCanvas.height;
     const g = state.gray;
@@ -3585,20 +3587,20 @@
     const isInk = (x, y) => g[y * W + x] < inkThreshold;
     const figures = [];
 
-    // --- A) Tabeller fra vannrette streker ---
-    const minRun = Math.max(Math.round(W * 0.2), Math.round(medH * 8));
-    const maxRuleThick = Math.max(4, Math.round(medH * 0.25));
-    const rules = [];
-    let open = null;
+    // --- Vannrette streker: lengste blekkløp per rad (tåler hull på 2 px i skannede streker) ---
+    const rowBest = new Uint32Array(H);
+    const rowBestL = new Uint32Array(H);
+    const rowInk = new Uint32Array(H);
     for (let y = 0; y < H; y++) {
-      // Lengste blekkløp i raden (tåler hull på 2 px i skannede streker)
       let best = 0;
       let bestL = 0;
       let runL = -1;
       let lastInk = -10;
+      let ink = 0;
       const row = y * W;
       for (let x = 0; x < W; x++) {
         if (g[row + x] < inkThreshold) {
+          ink++;
           if (x - lastInk > 3) runL = x;
           lastInk = x;
           if (x - runL + 1 > best) {
@@ -3607,24 +3609,98 @@
           }
         }
       }
-      if (best >= minRun) {
-        const x0 = bestL;
-        const x1 = bestL + best - 1;
-        if (open && y === open.y1 + 1 && x0 < open.x1 && x1 > open.x0) {
-          open.y1 = y;
-          open.x0 = Math.min(open.x0, x0);
-          open.x1 = Math.max(open.x1, x1);
-        } else {
-          if (open) rules.push(open);
-          open = { y0: y, y1: y, x0, x1 };
-        }
-      } else if (open && y > open.y1) {
-        rules.push(open);
-        open = null;
-      }
+      rowBest[y] = best;
+      rowBestL[y] = bestL;
+      rowInk[y] = ink;
     }
-    if (open) rules.push(open);
-    const thinRules = rules.filter((r) => r.y1 - r.y0 + 1 <= maxRuleThick);
+    const maxRuleThick = Math.max(4, Math.round(medH * 0.25));
+    function findRules(minLen) {
+      const found = [];
+      let open = null;
+      for (let y = 0; y < H; y++) {
+        if (rowBest[y] >= minLen) {
+          const x0 = rowBestL[y];
+          const x1 = x0 + rowBest[y] - 1;
+          if (open && y === open.y1 + 1 && x0 < open.x1 && x1 > open.x0) {
+            open.y1 = y;
+            open.x0 = Math.min(open.x0, x0);
+            open.x1 = Math.max(open.x1, x1);
+          } else {
+            if (open) found.push(open);
+            open = { y0: y, y1: y, x0, x1 };
+          }
+        } else if (open && y > open.y1) {
+          found.push(open);
+          open = null;
+        }
+      }
+      if (open) found.push(open);
+      return found.filter((r) => r.y1 - r.y0 + 1 <= maxRuleThick);
+    }
+
+    // --- A0) Fotnoter: en kort, tynn strek i nedre del av siden, alene på raden, med luft over,
+    // og tekst under som begynner der streken begynner. Alt fra streken ned til siste tekst i
+    // samme spalte blir én bildebrikke (notene står i mindre skrift og forstyrrer flyten).
+    // Streken er gjerne 1/5–1/3 av tekstbredden, så den er for kort for tabellregelen.
+    const footRules = [];
+    const footMinLen = Math.max(Math.round(medH * 4), Math.round(W * 0.06));
+    for (const r of findRules(footMinLen)) {
+      if (r.y0 < H * 0.4) continue;
+      const len = r.x1 - r.x0 + 1;
+      // Alene på raden (ikke en understreking i en tekstlinje)
+      let alone = true;
+      for (let y = r.y0; y <= r.y1 && alone; y++) if (rowInk[y] > len * 1.25 + 4) alone = false;
+      if (!alone) continue;
+      // (de to radene nærmest er kantutjevning av selve streken; litt støy langs sidekanten tåles)
+      const clearance = Math.max(5, Math.round(medH * 0.3));
+      const noise = Math.max(4, Math.round(W * 0.004));
+      let clearAbove = true;
+      for (let y = Math.max(0, r.y0 - clearance); y < r.y0 - 2 && clearAbove; y++) {
+        if (rowInk[y] > noise) clearAbove = false;
+      }
+      if (!clearAbove) continue;
+      const region =
+        (regions || []).find(
+          (b) => r.x0 >= b.x - 4 && r.x0 <= b.x + b.w && r.y0 >= b.y && r.y0 <= b.y + b.h
+        ) || { x: 0, y: 0, w: W, h: H };
+      const tol = Math.max(6, Math.round(W * 0.02));
+      const below = words.filter(
+        (w) =>
+          w.y > r.y1 &&
+          w.x >= region.x - tol &&
+          w.x + w.w <= region.x + region.w + tol &&
+          w.y < region.y + region.h
+      );
+      if (below.length < 2) continue;
+      // Notene begynner ved streken (venstremargen i spalten), og streken er tydelig kortere
+      // enn tekstbredden
+      const firstY = Math.min(...below.map((w) => w.y));
+      const lineLeft = Math.min(...below.filter((w) => w.y - firstY < medH).map((w) => w.x));
+      if (Math.abs(lineLeft - r.x0) > Math.max(tol, medH * 2.5)) continue;
+      const textRight = Math.max(...below.map((w) => w.x + w.w));
+      if (len > (textRight - r.x0) * 0.75) continue;
+      const bottom = Math.max(...below.map((w) => w.y + w.h));
+      if (bottom - r.y0 > H * 0.5) continue;
+      const pad = 4;
+      const x = Math.max(0, Math.min(r.x0, ...below.map((w) => w.x)) - pad);
+      const y = Math.max(0, r.y0 - pad);
+      figures.push({
+        x,
+        y,
+        w: Math.min(W, textRight + pad) - x,
+        h: Math.min(H, bottom + pad) - y,
+        kind: "footnote",
+      });
+      footRules.push(r);
+    }
+
+    // --- A) Tabeller fra vannrette streker (ikke fotnotestreker, og ikke streker inni notene) ---
+    const minRun = Math.max(Math.round(W * 0.2), Math.round(medH * 8));
+    const thinRules = findRules(minRun).filter(
+      (r) =>
+        !footRules.some((f) => r.y0 <= f.y1 + 1 && r.y1 >= f.y0 - 1) &&
+        !figures.some((f) => f.kind === "footnote" && r.y0 >= f.y && r.y1 <= f.y + f.h)
+    );
 
     const maxRuleGap = H * 0.35;
     const clusters = [];
@@ -3732,19 +3808,14 @@
     };
     const wordPad = Math.round(medH * 0.35);
     // «Ord» i et linjebånd som er mye høyere enn en tekstlinje (tightH er båndhøyden), kan være
-    // deler av en tegning (linjen med stor initial i Sult er ca. 1,6 linjehøyder)
-    // Linjesøket kan også dele en tegning i «linjer» med normal høyde (buer, diagonaler); de har
-    // store hull mellom «ordene» (over tre linjehøyder), noe tekst i én spalte ikke har.
-    // Et høyt bånd med flere ord er en tittel med stor skrift (den skal flyte som tekst); bare
-    // høye bånd med ett eller to «ord» regnes som tegning (titler i en tospalters artikkel ble
-    // ellers bildebrikker).
+    // deler av en tegning (linjen med stor initial i Sult er ca. 1,6 linjehøyder). Et høyt bånd
+    // med flere ord er en tittel med stor skrift og skal flyte som tekst; bare høye bånd med ett
+    // eller to «ord» regnes som tegning.
     for (const line of lines) {
       const isTextWord = (w) => line.words.length > 2 || (w.tightH || w.h) <= medH * 2.2;
-      const ws = [...line.words].sort((a, b) => a.x - b.x);
-      let maxGap = 0;
-      for (let i = 1; i < ws.length; i++) maxGap = Math.max(maxGap, ws[i].x - (ws[i - 1].x + ws[i - 1].w));
-      if (maxGap > medH * 3) continue;
-      for (const w of ws) {
+      // (Linjer med store hull mellom ordene regnes også som tekst: innholdsfortegnelser og
+      // navnelister i spalter. En regel for strektegninger delt i «linjer» ga falske figurer der.)
+      for (const w of line.words) {
         if (isTextWord(w)) markCovered(w.x - wordPad, w.y - wordPad, w.x + w.w + wordPad, w.y + w.h + wordPad);
       }
     }
@@ -3836,7 +3907,12 @@
               y,
               w: Math.max(a.x + a.w, b.x + b.w) - x,
               h: Math.max(a.y + a.h, b.y + b.h) - y,
-              kind: a.kind === "table" || b.kind === "table" ? "table" : "figure",
+              kind:
+                a.kind === "footnote" || b.kind === "footnote"
+                  ? "footnote"
+                  : a.kind === "table" || b.kind === "table"
+                    ? "table"
+                    : "figure",
               color: a.color || b.color,
             };
             figures.splice(j, 1);
@@ -4782,7 +4858,11 @@
     btn.className = "figure-tile";
     btn.setAttribute(
       "aria-label",
-      fig.kind === "table" ? "Tabell. Trykk for å forstørre." : "Bilde. Trykk for å forstørre."
+      fig.kind === "table"
+        ? "Tabell. Trykk for å forstørre."
+        : fig.kind === "footnote"
+          ? "Fotnoter. Trykk for å forstørre."
+          : "Bilde. Trykk for å forstørre."
     );
     const c = document.createElement("canvas");
     c.className = "figure-img";
@@ -7442,6 +7522,7 @@
       openReader: () => openReaderScreen(),
       openUrl: (url, idx = null) => handleIiifInput(url, idx),
       openItem: (id) => openLibraryItem(libraryItemsById.get(id), { showReader: false }),
+      detectFigures,
     };
   }
 

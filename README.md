@@ -23,7 +23,7 @@ bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergr
 - **Layout analysis without OCR:** text blocks (columns, the two pages of an opening, full-width headlines,
   figures spanning some of the columns) by recursive XY-cut; lines, baselines and word gaps from projection profiles; a line-pitch fallback
   for handwriting. Tables (found by their horizontal rules) and figures (ink that no text line covers, colour
-  illustrations and greyscale photos) are
+  illustrations and greyscale photos) and footnotes (below a short separator rule) are
   kept as one image tile in the flow; tap it to open it full size with zoom and panning in every direction.
 - **Readable reflow:** words are levelled against a locally fitted baseline, end-of-line hyphens are detected
   geometrically (including double blackletter hyphens) and stitched across line breaks, and no word tile is

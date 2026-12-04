@@ -1,5 +1,5 @@
 {
-  "version": "1.18.0",
-  "updatedAt": "2026-12-04T14:15:00+01:00",
-  "summary": "Sider med flere spalter og figurer leses i riktig rekkefølge, også når en figur går over to av tre spalter. Fargeillustrasjoner og fotografier blir hele bilder."
+  "version": "1.18.1",
+  "updatedAt": "2026-12-04T14:30:00+01:00",
+  "summary": "Fotnoter under en kort skillestrek vises samlet som én bildebrikke nederst på siden. Innholdsfortegnelser og navnelister i spalter flyter som tekst igjen."
 }

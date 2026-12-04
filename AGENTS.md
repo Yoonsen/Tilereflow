@@ -37,7 +37,8 @@ Sections in `app.js` (find them with `grep -n '^  // [0-9]\.' app.js`):
 3. Image analysis: greyscale, integral image / adaptive threshold, Otsu, text blocks (`detectTextBlocks`,
    then multi-level XY-cut in `refineTextRegions`), line and word segmentation (`segmentRegion`);
    3b. figures and tables as image tiles (`detectFigures`: horizontal rules with column gutters, ink no
-   text word covers, and colour or greyscale-photo cells; `placeFiguresInLines`)
+   text word covers, colour or greyscale-photo cells, and footnotes below a short separator rule;
+   `placeFiguresInLines`)
 4. Overlay drawing of word boxes and the crop
 5. Word rendering and vector tracing (`drawWordTokenCanvas`, `traceMode`)
 6. Interactive crop selection
