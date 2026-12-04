@@ -119,7 +119,8 @@
     useAdaptiveShadow: true, // 2D Integral Image lokal skyggefjerning (fjerner bokrygg-skygge / ujevnt lys)
     mergeHyphens: true,    // Limer sammen orddeling ved linjeslutt (bok- + bad -> bokbad) i fri flyt
     useDejaggBaseline: true, // Lokal grunnlinjekurve y(x) + vertikal shear dy/dx per ord (De-jagg)
-    useMonoPitch: true,      // Ikke del ord ved jevn tegnavstand (sifre, skrift med fast bredde)
+    useMonoPitch: true,
+    useXYRefine: true,       // XY-cut i flere nivåer (refineTextRegions)      // Ikke del ord ved jevn tegnavstand (sifre, skrift med fast bredde)
     detectedParagraphCount: 0,
     detectedHyphenJoinCount: 0,
     traceMode: "vector",   // 'raw' | 'superres' | 'vector' | 'wireframe'
@@ -133,9 +134,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.17.1";
+  const APP_VERSION = "1.18.0";
   const APP_RELEASE_SUMMARY =
-    "Adresser i skrift med fast tegnbredde (Courier) og tall som «0.1» deles ikke lenger opp i flere ord, og skilletegn med mellomrom foran (som i eldre sats) følger ordet sitt.";
+    "Sider med flere spalter og figurer leses i riktig rekkefølge, også når en figur går over to av tre spalter. Fargeillustrasjoner og fotografier blir hele bilder.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -3300,6 +3301,150 @@
     return ordered.length >= 2 ? ordered : columnRects;
   }
 
+
+  /**
+   * XY-cut i flere nivåer (Nagy & Seth): deler hver blokk videre der første nivå ikke rekker,
+   * f.eks. en figur over to spalter ved siden av en tredje spalte, eller spalter under en
+   * ingress. Loddrett deles det ved tomme renner gjennom hele høyden; vannrett deles det bare
+   * når det gjør en loddrett deling mulig (ellers ville avsnittsmellomrom gitt nye blokker og
+   * brutt sammensyingen av orddelinger). Vanlige boksider gir ingen deling. Høyst tre nivåer.
+   */
+  function refineTextRegions(regions, inkThreshold) {
+    const W = sourceCanvas.width;
+    const H = sourceCanvas.height;
+    const gray = state.gray;
+    if (!gray || W < 200 || H < 200) return regions;
+    const minGutter = Math.max(10, Math.round(W * 0.012));
+    const minPartW = Math.max(80, Math.round(W * 0.15));
+    const minRowGap = Math.max(8, Math.round(H * 0.008));
+
+    function projections(r) {
+      const cols = new Uint32Array(r.w);
+      const rows = new Uint32Array(r.h);
+      for (let y = 0; y < r.h; y++) {
+        const off = (r.y + y) * W + r.x;
+        let n = 0;
+        for (let x = 0; x < r.w; x++) {
+          if (gray[off + x] < inkThreshold) {
+            cols[x]++;
+            n++;
+          }
+        }
+        rows[y] = n;
+      }
+      return { cols, rows };
+    }
+
+    // Antall tekstlinjer (løp av rader med blekk) i et område
+    function countLines(r) {
+      let lines = 0;
+      let inLine = false;
+      for (let y = r.y; y < r.y + r.h; y++) {
+        const off = y * W;
+        let ink = false;
+        for (let x = r.x; x < r.x + r.w && !ink; x += 2) ink = gray[off + x] < inkThreshold;
+        if (ink && !inLine) lines++;
+        inLine = ink;
+      }
+      return lines;
+    }
+
+    /** Loddrette deler (spalter) adskilt av tomme renner, eller null. */
+    function verticalParts(r) {
+      const { cols } = projections(r);
+      const tol = Math.max(1, Math.round(r.h * 0.002));
+      let first = 0;
+      while (first < r.w && cols[first] <= tol) first++;
+      let last = r.w - 1;
+      while (last > first && cols[last] <= tol) last--;
+      const parts = [];
+      let start = first;
+      for (let x = first; x <= last; ) {
+        if (cols[x] > tol) {
+          x++;
+          continue;
+        }
+        let end = x;
+        while (end <= last && cols[end] <= tol) end++;
+        if (end - x >= minGutter) {
+          parts.push([start, x - 1]);
+          start = end;
+        }
+        x = end;
+      }
+      parts.push([start, last]);
+      // Smale deler (sidetall, merker) hører til naboen
+      for (let i = 0; i < parts.length; i++) {
+        if (parts[i][1] - parts[i][0] + 1 >= minPartW || parts.length === 1) continue;
+        const prev = parts[i - 1];
+        const next = parts[i + 1];
+        const dPrev = prev ? parts[i][0] - prev[1] : Infinity;
+        const dNext = next ? next[0] - parts[i][1] : Infinity;
+        if (dPrev <= dNext && prev) prev[1] = parts[i][1];
+        else if (next) next[0] = parts[i][0];
+        parts.splice(i, 1);
+        i--;
+      }
+      if (parts.length < 2) return null;
+      const rects = parts.map(([a, b]) => ({ x: r.x + a, y: r.y, w: b - a + 1, h: r.h }));
+      // Ekte spalter har flere linjer hver (ikke ord i en tittel med sperret skrift)
+      if (rects.some((pr) => countLines(pr) < 3)) return null;
+      return rects;
+    }
+
+    function refine(r, depth) {
+      if (depth > 3 || r.w < minPartW * 2 || r.h < minRowGap * 4) return [r];
+      const parts = verticalParts(r);
+      if (parts) return parts.flatMap((pr) => refine(pr, depth + 1));
+
+      // Vannrette striper ved tomme rader; nabostriper med samme spaltestruktur slås sammen
+      const { rows } = projections(r);
+      const tol = Math.max(1, Math.round(r.w * 0.002));
+      const stripes = [];
+      let start = -1;
+      for (let y = 0; y <= r.h; y++) {
+        const ink = y < r.h && rows[y] > tol;
+        if (ink && start < 0) start = y;
+        if (!ink && start >= 0) {
+          let end = y;
+          while (end < r.h && rows[end] <= tol) end++;
+          if (end - y >= minRowGap || end >= r.h) {
+            stripes.push([start, y - 1]);
+            start = -1;
+          }
+          y = end - 1;
+        }
+      }
+      if (stripes.length < 2 || stripes.length > 80) return [r];
+      const signature = (a, b) => {
+        const vp = verticalParts({ x: r.x, y: r.y + a, w: r.w, h: b - a + 1 });
+        return vp ? vp.map((pr) => Math.round((pr.x - r.x) / (r.w * 0.04))).join(",") : "";
+      };
+      const groups = [];
+      for (const [a, b] of stripes) {
+        const sig = signature(a, b);
+        const g = groups[groups.length - 1];
+        if (g && g.sig === sig) g.b = b;
+        else groups.push({ a, b, sig });
+      }
+      if (groups.length < 2 || groups.every((g) => g.sig === "")) return [r];
+      return groups.flatMap((g) => {
+        const sub = { x: r.x, y: r.y + g.a, w: r.w, h: g.b - g.a + 1 };
+        return g.sig ? refine(sub, depth + 1) : [sub];
+      });
+    }
+
+    const out = [];
+    let changed = false;
+    for (const region of regions) {
+      const rect = region || { x: 0, y: 0, w: W, h: H };
+      const parts = refine(rect, 0);
+      if (parts.length > 1) changed = true;
+      out.push(...(parts.length > 1 ? parts : [region]));
+    }
+    return changed ? out : regions;
+  }
+
   /**
    * Papirfargen slik den faktisk vises i ordutklippene: 30-persentilen per fargekanal av rå
    * piksler som ikke er blekk. Brukes til hvitbalanse av originalutklippene, så papiret blir
@@ -3346,7 +3491,11 @@
     );
 
     // Manuelt utsnitt går foran; ellers del siden i tekstblokker (spalter / oppslag)
-    const regions = state.cropRect ? [state.cropRect] : detectTextBlocks(inkThreshold) || [null];
+    const regions = state.cropRect
+      ? [state.cropRect]
+      : state.useXYRefine
+        ? refineTextRegions(detectTextBlocks(inkThreshold) || [null], inkThreshold)
+        : detectTextBlocks(inkThreshold) || [null];
     state.detectedTextBlocks = regions.filter(Boolean);
 
     const lines = [];
@@ -3543,11 +3692,34 @@
     const gw = Math.ceil(W / cell);
     const gh = Math.ceil(H / cell);
     const inkCells = new Uint16Array(gw * gh);
+    // Farget trykk (illustrasjoner i farger): piksler med tydelig kroma som ikke er papir.
+    // Tekst er svart/grå; en tett strektegning i farger som linjesøket har gjort om til «ord»,
+    // fanges da likevel (omslagene i en tidsskriftartikkel).
+    const rgba = state.sourceImageData?.data;
+    const colorCells = new Uint16Array(gw * gh);
+    // Fotografier i gråtoner: mest mellomtoner (raster, skygger), mens tekst er tynne mørke
+    // streker på lyst papir med få mellomtoner (bare kantutjevning)
+    const toneCells = new Uint16Array(gw * gh);
+    // (relativt til sidens målte papirlyshet: gulnet papir i skannede bøker er ikke mellomtone)
+    const paperLum = state.paperMedianLum || 235;
+    const toneLo = inkThreshold;
+    const toneHi = Math.max(toneLo + 10, paperLum - 35);
     for (let y = 0; y < H; y++) {
       const row = y * W;
       const cy = Math.floor(y / cell) * gw;
       for (let x = 0; x < W; x++) {
-        if (g[row + x] < inkThreshold) inkCells[cy + Math.floor(x / cell)]++;
+        const ci = cy + Math.floor(x / cell);
+        const v = g[row + x];
+        if (v < inkThreshold) inkCells[ci]++;
+        if (v > toneLo && v < toneHi) toneCells[ci]++;
+        if (rgba) {
+          const i = (row + x) * 4;
+          const r = rgba[i];
+          const gg = rgba[i + 1];
+          const b = rgba[i + 2];
+          const mx = Math.max(r, gg, b);
+          if (mx - Math.min(r, gg, b) > 70 && mx < 245) colorCells[ci]++;
+        }
       }
     }
     const covered = new Uint8Array(gw * gh);
@@ -3559,12 +3731,15 @@
       for (let cy = cy0; cy <= cy1; cy++) covered.fill(1, cy * gw + cx0, cy * gw + cx1 + 1);
     };
     const wordPad = Math.round(medH * 0.35);
-    // «Ord» i et linjebånd som er mye høyere enn en tekstlinje (tightH er båndhøyden), er deler
-    // av en tegning; de dekker ikke blekket (linjen med stor initial i Sult er ca. 1,6 linjehøyder)
+    // «Ord» i et linjebånd som er mye høyere enn en tekstlinje (tightH er båndhøyden), kan være
+    // deler av en tegning (linjen med stor initial i Sult er ca. 1,6 linjehøyder)
     // Linjesøket kan også dele en tegning i «linjer» med normal høyde (buer, diagonaler); de har
     // store hull mellom «ordene» (over tre linjehøyder), noe tekst i én spalte ikke har.
-    const isTextWord = (w) => (w.tightH || w.h) <= medH * 2.2;
+    // Et høyt bånd med flere ord er en tittel med stor skrift (den skal flyte som tekst); bare
+    // høye bånd med ett eller to «ord» regnes som tegning (titler i en tospalters artikkel ble
+    // ellers bildebrikker).
     for (const line of lines) {
+      const isTextWord = (w) => line.words.length > 2 || (w.tightH || w.h) <= medH * 2.2;
       const ws = [...line.words].sort((a, b) => a.x - b.x);
       let maxGap = 0;
       for (let i = 1; i < ws.length; i++) maxGap = Math.max(maxGap, ws[i].x - (ws[i - 1].x + ws[i - 1].w));
@@ -3579,10 +3754,14 @@
     const edgeY = Math.ceil((H * 0.025) / cell);
     const minCellInk = Math.max(2, Math.round(cell * cell * 0.03));
     const left = new Uint8Array(gw * gh);
+    // «Bilde-ruter»: farget trykk, fotografi i gråtoner eller tett mørk flate
+    const isColor = new Uint8Array(gw * gh);
+    const minColor = Math.round(cell * cell * 0.15);
     for (let cy = edgeY; cy < gh - edgeY; cy++) {
       for (let cx = edgeX; cx < gw - edgeX; cx++) {
         const i = cy * gw + cx;
-        if (!covered[i] && inkCells[i] >= minCellInk) left[i] = 1;
+        if (colorCells[i] >= minColor || toneCells[i] >= cell * cell * 0.5 || inkCells[i] >= cell * cell * 0.6) isColor[i] = 1;
+        if ((!covered[i] && inkCells[i] >= minCellInk) || isColor[i]) left[i] = 1;
       }
     }
     // Sammenhengende grupper (naboer inntil 2 ruter unna, så deler av en tegning henger sammen)
@@ -3594,12 +3773,13 @@
       let qt = 0;
       queue[qt++] = start;
       seen[start] = 1;
-      let minX = gw, maxX = 0, minY = gh, maxY = 0, n = 0;
+      let minX = gw, maxX = 0, minY = gh, maxY = 0, n = 0, nColor = 0;
       while (qh < qt) {
         const i = queue[qh++];
         const cx = i % gw;
         const cy = (i - cx) / gw;
         n++;
+        nColor += isColor[i];
         if (cx < minX) minX = cx;
         if (cx > maxX) maxX = cx;
         if (cy < minY) minY = cy;
@@ -3621,6 +3801,10 @@
       const bw = (maxX - minX + 1) * cell;
       const bh = (maxY - minY + 1) * cell;
       if (bw < medH * 4 || bh < medH * 2 || n < 12) continue;
+      // Mest bilde-ruter: må være minst fire linjehøyder (ikke en blå lenke, rød overskrift
+      // eller fet tittel)
+      const colorFigure = nColor > n * 0.5;
+      if (colorFigure && bh < medH * 4) continue;
       const pad = Math.round(medH * 0.25);
       const x = Math.max(0, minX * cell - pad);
       const y = Math.max(0, minY * cell - pad);
@@ -3630,6 +3814,7 @@
         w: Math.min(W, (maxX + 1) * cell + pad) - x,
         h: Math.min(H, (maxY + 1) * cell + pad) - y,
         kind: "figure",
+        color: colorFigure,
       });
     }
 
@@ -3641,7 +3826,9 @@
         for (let j = i + 1; j < figures.length && !merged; j++) {
           const a = figures[i];
           const b = figures[j];
-          if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) {
+          // Fargefigurer som nesten berører hverandre, er én illustrasjon (delt av blokkene)
+          const m = a.color && b.color ? medH : 0;
+          if (a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m) {
             const x = Math.min(a.x, b.x);
             const y = Math.min(a.y, b.y);
             figures[i] = {
@@ -3650,6 +3837,7 @@
               w: Math.max(a.x + a.w, b.x + b.w) - x,
               h: Math.max(a.y + a.h, b.y + b.h) - y,
               kind: a.kind === "table" || b.kind === "table" ? "table" : "figure",
+              color: a.color || b.color,
             };
             figures.splice(j, 1);
             merged = true;
@@ -3688,7 +3876,9 @@
 
     // Et område som sluker nesten hele siden, er ikke en figur i teksten (da vises siden som før)
     const totalWords = words.length;
+    // (Unntak: en fargeillustrasjon som fyller siden, vises som ett bilde)
     return figures.filter((f) => {
+      if (f.color) return true;
       const inside = words.filter((w) => wordCenterInside(w, f)).length;
       return !(totalWords > 20 && inside > totalWords * 0.7);
     });

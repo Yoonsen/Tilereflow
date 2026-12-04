@@ -1,5 +1,5 @@
 {
-  "version": "1.17.1",
-  "updatedAt": "2026-12-04T14:03:00+01:00",
-  "summary": "Adresser i skrift med fast tegnbredde (Courier) og tall som «0.1» deles ikke lenger opp i flere ord, og skilletegn med mellomrom foran (som i eldre sats) følger ordet sitt."
+  "version": "1.18.0",
+  "updatedAt": "2026-12-04T14:15:00+01:00",
+  "summary": "Sider med flere spalter og figurer leses i riktig rekkefølge, også når en figur går over to av tre spalter. Fargeillustrasjoner og fotografier blir hele bilder."
 }
