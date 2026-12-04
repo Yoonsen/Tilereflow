@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.16.2";
+  const APP_VERSION = "1.16.3";
   const APP_RELEASE_SUMMARY =
-    "Menyene i leseren er dekkende igjen. Mens du drar i en glider i Aa-menyen, forsvinner resten av menyen, så du ser endringen i teksten klart.";
+    "Jevnere rulling og mindre minnebruk: den rensede teksten tegnes i den oppløsningen skjermen faktisk trenger, ikke alltid i 4×. Rettet frys i Safari på iPhone etter noen sideskift.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -3745,6 +3745,17 @@
   }
 
   /**
+   * Oppløsningen det rensede laget tegnes i (lerretspiksler per kildepiksel): det ordet faktisk
+   * fyller på skjermen (skala × skjermtetthet) med litt margin, mellom 1 og 4. Fast 4× ga rundt
+   * 100 MB lerretsminne per side (203 ord i Sult), hakkete rulling og frys i Safari på iPhone.
+   */
+  function inkRenderScale() {
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const needed = state.scaleFactor * dpr * 1.15;
+    return Math.max(1, Math.min(4, Math.ceil(needed * 4) / 4));
+  }
+
+  /**
    * Tegner den rensede teksten for et enkelt ord på målet sitt <canvas> med valgt traceMode
    * og blekkfargen fra fargevalget.
    */
@@ -3787,7 +3798,7 @@
 
     // 3. Sub-piksel Super-Res (3x Bicubic + skarp iso-kontur)
     if (tMode === "superres") {
-      const upScale = overrideScale || 3;
+      const upScale = overrideScale || Math.min(3, Math.ceil(inkRenderScale()));
       const outW = word.w * upScale;
       const outH = word.h * upScale;
       wCanvas.width = outW;
@@ -3819,9 +3830,9 @@
     }
 
     // 4. Vektor-kontur (Marching Squares) eller 5. Vektor-trådramme (Debug)
-    const vecScale = overrideScale || 4;
-    const outW = word.w * vecScale;
-    const outH = word.h * vecScale;
+    const vecScale = overrideScale || inkRenderScale();
+    const outW = Math.max(1, Math.round(word.w * vecScale));
+    const outH = Math.max(1, Math.round(word.h * vecScale));
     wCanvas.width = outW;
     wCanvas.height = outH;
 
@@ -3856,7 +3867,7 @@
     }
 
     wCtx.save();
-    wCtx.scale(vecScale, vecScale);
+    wCtx.scale(outW / word.w, outH / word.h);
     wCtx.beginPath();
 
     for (const ring of loops) {
@@ -3957,6 +3968,9 @@
       stack.appendChild(c);
     }
     drawOriginalWordCanvas(stack.firstChild, word);
+    // Husk ordet, så det rensede laget kan tegnes på nytt i ny oppløsning når skalaen endres
+    stack._word = word;
+    stack._inkThreshold = inkThreshold;
     if (state.cleanMix > 0) {
       drawWordTokenCanvas(stack.lastChild, word, inkThreshold);
     } else {
@@ -4045,10 +4059,37 @@
     liquidReader.appendChild(box);
   }
 
+  /**
+   * Safari på iPhone frigjør lerretsminne sent og har et fast tak for hele fanen. Uten dette
+   * kan fanen henge eller ordene bli blanke etter noen sideskift.
+   */
+  function releaseWordCanvases() {
+    liquidReader.querySelectorAll("canvas").forEach((c) => {
+      c.width = 0;
+      c.height = 0;
+    });
+  }
+
+  /** Tegner det rensede laget på nytt når skalaen krever en annen oppløsning (etter at glideren står i ro). */
+  let inkRescaleTimer = 0;
+  function scheduleInkRescale() {
+    clearTimeout(inkRescaleTimer);
+    inkRescaleTimer = setTimeout(() => {
+      const scale = inkRenderScale();
+      if (state.inkPending || scale === state.inkScaleDrawn) return;
+      state.inkScaleDrawn = scale;
+      liquidReader.querySelectorAll(".word-stack").forEach((stack) => {
+        if (stack._word) drawWordTokenCanvas(stack.lastChild, stack._word, stack._inkThreshold);
+      });
+    }, 250);
+  }
+
   function renderLiquidWords(inkThreshold) {
     const t0 = performance.now();
+    releaseWordCanvases();
     liquidReader.innerHTML = "";
     state.inkPending = state.cleanMix <= 0;
+    state.inkScaleDrawn = inkRenderScale();
     applyAppearanceVariables();
     updateReaderSpacingVariables();
 
@@ -4747,6 +4788,7 @@
     applyScaleWithoutResegmenting();
     applyAppearanceVariables();
     saveAppearanceSettings();
+    scheduleInkRescale();
   });
 
   spaceSlider.addEventListener("input", () => {

@@ -1,5 +1,5 @@
 {
-  "version": "1.16.2",
-  "updatedAt": "2026-12-01T21:43:00+01:00",
-  "summary": "Menyene i leseren er dekkende igjen. Mens du drar i en glider i Aa-menyen, forsvinner resten av menyen, så du ser endringen i teksten klart."
+  "version": "1.16.3",
+  "updatedAt": "2026-12-04T12:31:00+01:00",
+  "summary": "Jevnere rulling og mindre minnebruk: den rensede teksten tegnes i den oppløsningen skjermen faktisk trenger, ikke alltid i 4×. Rettet frys i Safari på iPhone etter noen sideskift."
 }
