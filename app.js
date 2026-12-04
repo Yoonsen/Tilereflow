@@ -134,9 +134,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.20.2";
+  const APP_VERSION = "1.21.0";
   const APP_RELEASE_SUMMARY =
-    "Ny hylle, «Andre skriftsystemer», med Huayan jing: en kinesisk sutra trykt i tresnitt på rull, fra John Rylands Library i Manchester. Tegnene i de loddrette spaltene flyter vannrett.";
+    "Tilereflow kan installeres som app. I Chrome og Edge på datamaskin dukker den da opp under «Åpne med» for PDF-er og bilder.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -8223,8 +8223,25 @@
     // Delt lenke: en side åpnes i leseren, en liste vises først i et vindu
     handleShareHash(sharedHash).finally(clearShareHash);
   }
-  if (opensShared) {
-    // dokumentet fra lenken lastes allerede
+  // Installert app startet fra «Åpne med» (manifest.webmanifest → file_handlers): filen kommer
+  // via launchQueue, så sist leste bok skal ikke lastes i bakgrunnen og komme i veien
+  const launchedWithFile = new URLSearchParams(location.search).get("launch") === "file";
+  if (launchedWithFile) history.replaceState(null, "", location.pathname + location.hash);
+  if ("launchQueue" in window) {
+    window.launchQueue.setConsumer(async (params) => {
+      const handle = params.files?.[0];
+      if (!handle) return;
+      try {
+        const file = await handle.getFile();
+        if (isJsonFile(file)) importListFile(file);
+        else openLocalFile(file);
+      } catch (err) {
+        statsBar.innerHTML = `<span class="stat-chip" style="color: var(--accent-warm)">Kunne ikke åpne filen (${err?.message || err}).</span>`;
+      }
+    });
+  }
+  if (opensShared || launchedWithFile) {
+    // dokumentet fra lenken eller filen lastes allerede
   } else if (mostRecent) {
     openDocument(mostRecent.source, {}, { showReader: false });
   } else if (startItem) {

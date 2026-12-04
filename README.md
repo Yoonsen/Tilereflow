@@ -34,6 +34,9 @@ bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergr
 - **A reading list that remembers:** the last-read item on top, with page and appearance remembered per
   book (an 18th-century blackletter book and a 2001 paperback rarely want the same settings). Local PDFs and
   images are kept in the browser (IndexedDB) so they can be reopened. Nothing leaves the browser.
+- **Installable:** install it from the address bar (Chrome, Edge) or add it to the home screen. Installed in
+  Chrome or Edge on a computer, Tilereflow appears under *Open with* for PDFs and images (`file_handlers` in
+  `manifest.webmanifest`). Safari and iOS do not offer this to web apps.
 - **Share without a server:** send the reading list as a link (the list travels in the URL fragment) or save
   it as a JSON file, or share a link to the page you are reading. Only public addresses, titles and page
   numbers are shared; local files and appearance stay behind, and the recipient keeps their own settings.

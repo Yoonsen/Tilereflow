@@ -25,7 +25,8 @@ at a pinned version (`PDFJS_VERSION` in `app.js`), and then analysed like scanne
 | `styles.css` | All styling. |
 | `app.js` | All logic in one IIFE (~4,900 lines), split into numbered sections with `// ====` headings (see below). |
 | `version.json` | Version and release note; read by the app to show a "new version" banner. |
-| `favicon.svg` | Icon. |
+| `favicon.svg`, `icons/` | Icon (SVG) and PNG versions for installation (192, 512, Apple 180). |
+| `manifest.webmanifest` | Makes the app installable; `file_handlers` registers it under "Open with" for PDFs and images (Chromium on desktop). Files arrive through `launchQueue` in `app.js`; the start URL `./?launch=file` skips preloading the last-read book. A local variant should change `name`, `short_name` and the icons here. |
 | `dev/` | Developer tools: `debug-console.js` (console debugging) and `make-test-pdf.py` (synthetic two-column test PDF). Not published. |
 | `.github/workflows/pages.yml` | Publishes to GitHub Pages on push to `main`. |
 
