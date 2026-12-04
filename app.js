@@ -119,6 +119,7 @@
     useAdaptiveShadow: true, // 2D Integral Image lokal skyggefjerning (fjerner bokrygg-skygge / ujevnt lys)
     mergeHyphens: true,    // Limer sammen orddeling ved linjeslutt (bok- + bad -> bokbad) i fri flyt
     useDejaggBaseline: true, // Lokal grunnlinjekurve y(x) + vertikal shear dy/dx per ord (De-jagg)
+    useMonoPitch: true,      // Ikke del ord ved jevn tegnavstand (sifre, skrift med fast bredde)
     detectedParagraphCount: 0,
     detectedHyphenJoinCount: 0,
     traceMode: "vector",   // 'raw' | 'superres' | 'vector' | 'wireframe'
@@ -132,9 +133,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.17.0";
+  const APP_VERSION = "1.17.1";
   const APP_RELEASE_SUMMARY =
-    "Tabeller og figurer vises som ett bilde i teksten i stedet for å bli delt opp i ord. Trykk på bildet for å se det i full størrelse, forstørre og flytte det i alle retninger.";
+    "Adresser i skrift med fast tegnbredde (Courier) og tall som «0.1» deles ikke lenger opp i flere ord, og skilletegn med mellomrom foran (som i eldre sats) følger ordet sitt.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -2060,12 +2061,85 @@
         (bandH * 0.24) / state.spaceSensitivity
       );
 
+      // Sifre og skrift med fast tegnbredde (Courier i URL-er) gir hvert tegn like bred plass,
+      // så smale tegn (1, i, l, ., /) får tomrom rundt seg som ser ut som ordmellomrom
+      // («71 3,91 3», «1 890»). Kjennetegnet er at avstanden fra midten av ett tegn til midten
+      // av det neste er den samme også rundt de smale tegnene; i vanlig skrift er den mindre
+      // ved et smalt tegn. Et tomrom slås sammen når:
+      // - tegnavstanden i nabolaget er jevn (minst fire avstander innen ±8 % av medianen p),
+      // - avstanden over tomrommet er p (±15 %; et ordmellomrom i slik skrift er ca. 2p),
+      // - et av tegnene ved tomrommet er smalt, og avstanden på dets andre side også er p (±12 %).
+      const runCenter = (r) => (r.left + r.right) / 2;
+      const runWidth = (r) => r.right - r.left + 1;
+      // Støvkorn limes aldri på et ord (da skjules f.eks. en bindestrek ved linjeslutt, Sult s. 15)
+      const runInk = (r) => {
+        let n = 0;
+        for (let c = r.left; c <= r.right; c++) n += colCounts[c];
+        return n;
+      };
+      const isDust = (i) => runInk(charRuns[i]) < minIsolatedInkPixels;
+      const pitchAt = (k) => runCenter(charRuns[k]) - runCenter(charRuns[k - 1]);
+      function isMonospaceGap(i) {
+        if (isDust(i - 1) || isDust(i)) return false;
+        const gap = charRuns[i].left - charRuns[i - 1].right - 1;
+        if (gap > bandH * 0.6) return false;
+        const lo = Math.max(1, i - 4);
+        const hi = Math.min(charRuns.length - 1, i + 4);
+        const pitches = [];
+        const widths = [];
+        for (let k = lo; k <= hi; k++) if (k !== i) pitches.push(pitchAt(k));
+        for (let k = lo - 1; k <= hi; k++) widths.push(runWidth(charRuns[k]));
+        if (pitches.length < 3) return false;
+        const p = computeMedian(pitches);
+        // (toleransene er minst ca. 1 px: midtpunktene er avrundet til halve piksler)
+        if (pitches.filter((d) => Math.abs(d - p) <= Math.max(p * 0.08, 1)).length < 4) return false;
+        if (Math.abs(pitchAt(i) - p) > Math.max(p * 0.15, 1.5)) return false;
+        const narrowW = computeMedian(widths) * 0.6;
+        const near = (d) => Math.abs(d - p) <= Math.max(p * 0.12, 1.25);
+        const leftNarrow = runWidth(charRuns[i - 1]) < narrowW;
+        const rightNarrow = runWidth(charRuns[i]) < narrowW;
+        if (!leftNarrow && !rightNarrow) return false;
+        if (leftNarrow && i - 2 >= 0 && !near(pitchAt(i - 1))) return false;
+        if (rightNarrow && i + 1 < charRuns.length && !near(pitchAt(i + 1))) return false;
+        return true;
+      }
+
+      // Ordmellomrommene på én linje er nesten like store (også i blokkjustert tekst). Et tomrom
+      // over terskelen ved et smalt tegn (punktum, komma, 1, i) som er under 60 % av
+      // linjens typiske mellomrom, er luft rundt tegnet («0. 1» i «0.1 s.», «1900–1950»).
+      // Typisk mellomrom = 25-persentilen av tomrommene over terskelen (ikke medianen: i
+      // tabellrader trekker de store celleavstandene opp). Uten kravet om smalt tegn slo dette
+      // sammen ekte ord i gammel sats («ingen Ovn», Sult s. 14–16).
+      let minLineSpace = Infinity;
+      let narrowRunW = 0;
+      if (state.useMonoPitch) {
+        const spaceGaps = [];
+        for (let i = 1; i < charRuns.length; i++) {
+          const gap = charRuns[i].left - charRuns[i - 1].right - 1;
+          if (gap >= baseSpaceThreshold) spaceGaps.push(gap);
+        }
+        if (spaceGaps.length >= 4) {
+          spaceGaps.sort((a, b) => a - b);
+          const typical = spaceGaps[Math.floor((spaceGaps.length - 1) * 0.25)];
+          minLineSpace = typical * 0.6;
+          narrowRunW = computeMedian(charRuns.map(runWidth)) * 0.6;
+        }
+      }
+      const isNarrowGapBelowLineSpace = (i, gap) =>
+        gap < minLineSpace &&
+        !isDust(i - 1) &&
+        !isDust(i) &&
+        (runWidth(charRuns[i - 1]) < narrowRunW || runWidth(charRuns[i]) < narrowRunW);
+
       const wordSpans = [];
       let currentWord = { left: charRuns[0].left, right: charRuns[0].right };
 
       for (let i = 1; i < charRuns.length; i++) {
         const gap = charRuns[i].left - currentWord.right - 1;
-        if (gap >= baseSpaceThreshold) {
+        if (
+          gap >= baseSpaceThreshold &&
+          !(state.useMonoPitch && (isNarrowGapBelowLineSpace(i, gap) || isMonospaceGap(i)))
+        ) {
           wordSpans.push(currentWord);
           currentWord = { left: charRuns[i].left, right: charRuns[i].right };
         } else {

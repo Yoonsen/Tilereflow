@@ -1,5 +1,5 @@
 {
-  "version": "1.17.0",
-  "updatedAt": "2026-12-04T13:38:00+01:00",
-  "summary": "Tabeller og figurer vises som ett bilde i teksten i stedet for å bli delt opp i ord. Trykk på bildet for å se det i full størrelse, forstørre og flytte det i alle retninger."
+  "version": "1.17.1",
+  "updatedAt": "2026-12-04T14:03:00+01:00",
+  "summary": "Adresser i skrift med fast tegnbredde (Courier) og tall som «0.1» deles ikke lenger opp i flere ord, og skilletegn med mellomrom foran (som i eldre sats) følger ordet sitt."
 }
