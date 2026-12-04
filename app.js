@@ -134,9 +134,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.18.2";
+  const APP_VERSION = "1.19.0";
   const APP_RELEASE_SUMMARY =
-    "Lettere å bla med musehjul og styreflate: hakk på musehjulet forbi slutten av siden legges sammen, og det holder med kortere rulling for å bla.";
+    "Kontinuerlig rulling som valg (Aa → Flere valg → Bla: Kontinuerlig): neste side legges inn under den du leser, med et diskret sideskille, og sidetallet og leselisten følger siden du ser på.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -492,7 +492,9 @@
     }
     ingestCanvasSource();
     onDocumentPageRendered();
-    liquidReader.scrollTop = 0;
+    // Kontinuerlig rulling: siden ble lagt til over/under, eller leseposisjonen er gjenopprettet
+    if (state.keepScrollOnRender) state.keepScrollOnRender = false;
+    else liquidReader.scrollTop = 0;
     if (state.scrollToEndOnNextPage) {
       // Blad bakover ved å dra forbi toppen: start nederst på forrige side, som i en lang rull
       state.scrollToEndOnNextPage = false;
@@ -1059,6 +1061,8 @@
     if (!state.iiifBook) return;
     const page = state.iiifBook.pages[state.iiifBook.currentIndex];
     if (!page) return;
+    // Vanlig bladning (knapper, sidevalg, sveip): start rullen på nytt fra denne siden
+    if (!state.continuousAppend) resetContinuousChain();
 
     const atStart = state.iiifBook.currentIndex <= 0;
     const atEnd = state.iiifBook.currentIndex >= state.iiifBook.pages.length - 1;
@@ -4776,7 +4780,7 @@
    * Blanke sider får en rolig melding; sider med blekk men uten tekstlinjer vises som bilde.
    * Vi blar ikke automatisk videre, så leseren alltid vet hvor i boka hen er.
    */
-  function renderPageWithoutText() {
+  function renderPageWithoutText(target = liquidReader) {
     const w = sourceCanvas.width;
     const h = sourceCanvas.height;
     let inkShare = 0;
@@ -4845,7 +4849,7 @@
       });
       box.appendChild(next);
     }
-    liquidReader.appendChild(box);
+    target.appendChild(box);
   }
 
   /**
@@ -4882,7 +4886,7 @@
     btn.appendChild(frame);
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      openFigureViewer(fig);
+      openFigureViewer(fig, c);
     });
     return btn;
   }
@@ -4914,15 +4918,16 @@
     el.scrollTop = cy * figureView.h * z - oy;
   }
 
-  function openFigureViewer(fig) {
+  function openFigureViewer(fig, tileCanvas = null) {
     if (!figureViewer) return;
     figureView.w = fig.w;
     figureView.h = fig.h;
     figureViewerCanvas.width = fig.w;
     figureViewerCanvas.height = fig.h;
-    figureViewerCanvas
-      .getContext("2d")
-      .drawImage(sourceCanvas, fig.x, fig.y, fig.w, fig.h, 0, 0, fig.w, fig.h);
+    // Brikken har bildet i full oppløsning; sourceCanvas kan alt holde en annen side (kontinuerlig rulling)
+    const ctx = figureViewerCanvas.getContext("2d");
+    if (tileCanvas && tileCanvas.width === fig.w) ctx.drawImage(tileCanvas, 0, 0);
+    else ctx.drawImage(sourceCanvas, fig.x, fig.y, fig.w, fig.h, 0, 0, fig.w, fig.h);
     figureViewer.showModal();
     figureView.fit = figureFitZoom();
     figureView.zoom = figureView.fit;
@@ -5010,7 +5015,7 @@
       const scale = inkRenderScale();
       if (state.inkPending || scale === state.inkScaleDrawn) return;
       state.inkScaleDrawn = scale;
-      liquidReader.querySelectorAll(".word-stack").forEach((stack) => {
+      liquidReader.querySelectorAll(":scope > :not(.frozen-page) .word-stack").forEach((stack) => {
         if (stack._word) drawWordTokenCanvas(stack.lastChild, stack._word, stack._inkThreshold);
       });
     }, 250);
@@ -5018,15 +5023,16 @@
 
   function renderLiquidWords(inkThreshold) {
     const t0 = performance.now();
-    releaseWordCanvases();
-    liquidReader.innerHTML = "";
+    const place = beginContinuousRender();
     state.inkPending = state.cleanMix <= 0;
     state.inkScaleDrawn = inkRenderScale();
     applyAppearanceVariables();
     updateReaderSpacingVariables();
 
     if (state.detectedWords.length === 0) {
-      renderPageWithoutText();
+      const blank = document.createDocumentFragment();
+      renderPageWithoutText(blank);
+      finishContinuousRender(blank, place);
       tracePerfPill.textContent = "0 ms";
       return;
     }
@@ -5101,6 +5107,7 @@
           }
         });
         token.addEventListener("click", () => {
+          if (token.classList.contains("frozen-page")) return; // annen side enn den som er analysert
           document
             .querySelectorAll(".word-token.active-word")
             .forEach((el) => el.classList.remove("active-word"));
@@ -5147,6 +5154,7 @@
             }
           });
           mergedToken.addEventListener("click", () => {
+            if (mergedToken.classList.contains("frozen-page")) return;
             document
               .querySelectorAll(".word-token.active-word")
               .forEach((el) => el.classList.remove("active-word"));
@@ -5171,8 +5179,7 @@
     // siste ord ble stående alene på en egen rad – «spøkelsesavsnitt».)
     state.lineWidthMetrics = lineMetrics;
 
-    liquidReader.appendChild(fragment);
-    evaluateSmartLineFlow();
+    finishContinuousRender(fragment, place);
 
     // Velg første ord med litt lengde som standard i lupen hvis ingen er valgt ennå
     if (!state.selectedWord && state.detectedWords.length > 0) {
@@ -5637,19 +5644,14 @@
   });
 
   prevPageBtn.addEventListener("click", () => {
-    if (!state.iiifBook || state.iiifBook.currentIndex <= 0) return;
-    state.iiifBook.currentIndex--;
+    if (!canTurnBookPage(-1)) return;
+    state.iiifBook.currentIndex = displayPageIndex() - 1;
     loadCurrentIiifBookPage();
   });
 
   nextPageBtn.addEventListener("click", () => {
-    if (
-      !state.iiifBook ||
-      state.iiifBook.currentIndex >= state.iiifBook.pages.length - 1
-    ) {
-      return;
-    }
-    state.iiifBook.currentIndex++;
+    if (!canTurnBookPage(1)) return;
+    state.iiifBook.currentIndex = displayPageIndex() + 1;
     loadCurrentIiifBookPage();
   });
 
@@ -5985,6 +5987,7 @@
 
   function openReaderScreen() {
     document.body.dataset.appScreen = "reader";
+    if (continuousActive()) scheduleContinuousCheck(600);
     // Vis de flytende pillene i 3.5 sekunder ved åpning så brukeren ser at de finnes,
     // og la dem deretter gli mykt bort for 100 % ren bokside!
     showTransientHudPills(3500);
@@ -6391,9 +6394,10 @@
     const fields = { title: doc.title || entry.title, titleIsGuess: doc.titleIsGuess };
     if (guessedAuthor && !entry.author) fields.author = guessedAuthor;
     if (state.iiifBook) {
-      fields.pageIndex = state.iiifBook.currentIndex;
+      const shown = displayPageIndex();
+      fields.pageIndex = shown;
       fields.pageCount = state.iiifBook.pages.length;
-      fields.pageLabel = state.iiifBook.pages[state.iiifBook.currentIndex]?.label || "";
+      fields.pageLabel = state.iiifBook.pages[shown]?.label || "";
     }
     if (!entry.cover && !entry.thumb) {
       const thumb = makePageThumbnail();
@@ -7094,9 +7098,10 @@
 
   function updateZenPageLabel() {
     if (state.iiifBook) {
-      const page = state.iiifBook.pages[state.iiifBook.currentIndex];
+      const shown = displayPageIndex();
+      const page = state.iiifBook.pages[shown];
       const total = state.iiifBook.pages.length;
-      const idx = state.iiifBook.currentIndex + 1;
+      const idx = shown + 1;
       const pct = Math.round((idx / Math.max(1, total)) * 100);
       if (zenPageIndicator) {
         zenPageIndicator.textContent = `${state.iiifBook.title} • ${page ? page.label : ""}`;
@@ -7122,13 +7127,13 @@
 
   function canTurnBookPage(delta) {
     if (!state.iiifBook) return false;
-    const nextIdx = state.iiifBook.currentIndex + delta;
+    const nextIdx = displayPageIndex() + delta;
     return nextIdx >= 0 && nextIdx < state.iiifBook.pages.length;
   }
 
   function turnBookPage(delta, { fromPull = false } = {}) {
     if (!canTurnBookPage(delta)) return false;
-    state.iiifBook.currentIndex += delta;
+    state.iiifBook.currentIndex = displayPageIndex() + delta;
     state.scrollToEndOnNextPage = fromPull && delta < 0;
     loadCurrentIiifBookPage();
     updateZenPageLabel();
@@ -7155,6 +7160,314 @@
   pageAnnouncer.className = "visually-hidden";
   pageAnnouncer.setAttribute("aria-live", "polite");
   readerView?.appendChild(pageAnnouncer);
+
+  // -------------------------------------------------------------------------
+  // Kontinuerlig rulling (Aa → Flere valg → Bla: Kontinuerlig)
+  //
+  // Bare én side er analysert om gangen (sourceCanvas og state gjelder den «levende» siden).
+  // Når neste side er analysert, fryses de forrige: ordbrikkene deres er ferdig tegnet og blir
+  // liggende over (eller under) med et sideskille. Frosne sider tegnes ikke om, og sider langt
+  // unna fjernes, så minnebruken holder seg til noen få sider (Safari på iPhone).
+  // -------------------------------------------------------------------------
+  const CONTINUOUS_STORAGE_KEY = "tilereflow_scroll_mode";
+  const CONTINUOUS_MIN_PAGES = 3; // så mange sider beholdes alltid
+
+  function continuousActive() {
+    return Boolean(state.continuousScroll && state.iiifBook && state.iiifBook.pages.length > 1);
+  }
+
+  /** Siden leseren ser på: i kontinuerlig modus kan det være en annen enn den som er analysert. */
+  function displayPageIndex() {
+    const book = state.iiifBook;
+    if (!book) return 0;
+    if (continuousActive() && Number.isInteger(state.visiblePage) && state.visiblePage < book.pages.length) {
+      return state.visiblePage;
+    }
+    return book.currentIndex;
+  }
+
+  function continuousDividers() {
+    return Array.from(liquidReader.querySelectorAll(":scope > .liquid-page-divider"));
+  }
+
+  /** Avstand fra toppen av rullen til elementet (uavhengig av offsetParent). */
+  function readerOffsetOf(el) {
+    return el.getBoundingClientRect().top - liquidReader.getBoundingClientRect().top + liquidReader.scrollTop;
+  }
+
+  function computeVisiblePage() {
+    const dividers = continuousDividers();
+    if (dividers.length === 0) return null;
+    const probe = liquidReader.scrollTop + liquidReader.clientHeight * 0.35;
+    let page = Number(dividers[0].dataset.page);
+    for (const d of dividers) {
+      if (readerOffsetOf(d) <= probe) page = Number(d.dataset.page);
+      else break;
+    }
+    return page;
+  }
+
+  /** Holder siden leseren ser på i ro mens sider legges til eller fjernes over den. */
+  function withScrollAnchor(fn) {
+    const v = computeVisiblePage();
+    const anchor =
+      continuousDividers().find((d) => Number(d.dataset.page) === v) || continuousDividers()[0];
+    const before = anchor ? anchor.getBoundingClientRect().top : 0;
+    fn();
+    if (anchor && anchor.isConnected) {
+      liquidReader.scrollTop += anchor.getBoundingClientRect().top - before;
+    }
+    // Justeringen er ikke en rulling fra leseren (ellers snus retningen og feil side lastes)
+    state.lastScrollTop = liquidReader.scrollTop;
+  }
+
+  function removeContinuousPage(page) {
+    liquidReader.querySelectorAll(`:scope > [data-page="${page}"]`).forEach((node) => {
+      node.querySelectorAll("canvas").forEach((c) => {
+        c.width = 0;
+        c.height = 0;
+      });
+      node.remove();
+    });
+  }
+
+  /**
+   * Fjerner sider som ligger langt utenfor skjermen (mer enn to skjermhøyder over eller tre
+   * under). Målt i piksler, ikke i sider, så korte sider (titler, blanke) ikke ryddes bort
+   * like etter at de er lastet. Grensene ligger utenfor der nye sider lastes, så det ikke
+   * blir en runddans av lasting og rydding.
+   */
+  function trimContinuousPages() {
+    const dividers = continuousDividers();
+    if (dividers.length <= CONTINUOUS_MIN_PAGES) return;
+    const ch = liquidReader.clientHeight;
+    const viewTop = liquidReader.scrollTop;
+    const v = computeVisiblePage();
+    const far = [];
+    dividers.forEach((d, i) => {
+      const page = Number(d.dataset.page);
+      if (page === v) return;
+      const top = readerOffsetOf(d);
+      const bottom = i + 1 < dividers.length ? readerOffsetOf(dividers[i + 1]) : liquidReader.scrollHeight;
+      if (bottom < viewTop - ch * 2 || top > viewTop + ch * 4) far.push(page);
+    });
+    if (far.length === 0) return;
+    withScrollAnchor(() => far.forEach(removeContinuousPage));
+  }
+
+  /** Vanlig bladning: neste opptegning erstatter alt i leseren. */
+  function resetContinuousChain() {
+    state.liveRenderKey = null;
+    state.visiblePage = null;
+    state.scrollDir = undefined; // ny rull: last neste side først
+    state.lastScrollTop = 0;
+    state.continuousLoading = false;
+    clearTimeout(state.continuousGuardTimer);
+  }
+
+  function liveRenderKey() {
+    return `${state.currentDoc?.key || ""}|${state.iiifBook ? state.iiifBook.currentIndex : -1}`;
+  }
+
+  /**
+   * Kalles først i renderLiquidWords. Avgjør om den nye opptegningen skal legges under/over
+   * sidene som alt står i leseren, eller erstatte dem.
+   */
+  function beginContinuousRender() {
+    const cont = continuousActive();
+    const where = cont ? state.continuousAppend : null;
+    state.continuousAppend = null;
+    state.continuousLoading = false;
+    clearTimeout(state.continuousGuardTimer);
+    const page = state.iiifBook ? state.iiifBook.currentIndex : -1;
+    const key = liveRenderKey();
+    let resume = null;
+    if (where) {
+      // Siden kan alt finnes (dobbel innlasting): ta den bort før den legges inn på nytt
+      removeContinuousPage(page);
+      liquidReader
+        .querySelectorAll(":scope > :not(.frozen-page)")
+        .forEach((node) => node.classList.add("frozen-page"));
+    } else {
+      if (cont && key === state.liveRenderKey && liquidReader.querySelector(":scope > .frozen-page")) {
+        // Ny opptegning av samme side etter en innstilling: husk hvor leseren er
+        const v = computeVisiblePage();
+        const d = continuousDividers().find((x) => Number(x.dataset.page) === v);
+        if (v !== null && d) resume = { page: v, offset: liquidReader.scrollTop - readerOffsetOf(d) };
+      }
+      releaseWordCanvases();
+      liquidReader.innerHTML = "";
+    }
+    state.liveRenderKey = cont ? key : null;
+    return { cont, where, page, resume };
+  }
+
+  /** Setter inn den ferdige siden (med sideskille i kontinuerlig modus) og justerer rulleposisjonen. */
+  function finishContinuousRender(fragment, place) {
+    const { cont, where, page, resume } = place;
+    liquidReader.classList.toggle("continuous-pages", cont);
+    if (!cont) {
+      liquidReader.appendChild(fragment);
+      evaluateSmartLineFlow();
+      return;
+    }
+    const divider = document.createElement("div");
+    divider.className = "liquid-page-divider";
+    const label = state.iiifBook.pages[page]?.label || `Side ${page + 1}`;
+    divider.textContent = label;
+    divider.setAttribute("role", "separator");
+    divider.setAttribute("aria-label", `${label} (${page + 1} av ${state.iiifBook.pages.length})`);
+    fragment.prepend(divider);
+    for (const node of fragment.children) node.dataset.page = String(page);
+
+    if (where) {
+      withScrollAnchor(() => {
+        if (where === "before") liquidReader.prepend(fragment);
+        else liquidReader.appendChild(fragment);
+        evaluateSmartLineFlow();
+      });
+      state.keepScrollOnRender = true;
+    } else {
+      liquidReader.appendChild(fragment);
+      evaluateSmartLineFlow();
+      state.visiblePage = page;
+      if (Number.isFinite(state.continuousResumeOffset)) {
+        liquidReader.scrollTop = Math.max(0, state.continuousResumeOffset);
+        state.keepScrollOnRender = true;
+      }
+      state.continuousResumeOffset = null;
+      if (resume) {
+        if (resume.page === page) {
+          liquidReader.scrollTop = Math.max(0, resume.offset);
+        } else {
+          // Leseren så på en frossen side: analyser den på nytt med de nye innstillingene
+          const target = resume.page;
+          setTimeout(() => {
+            if (!state.iiifBook) return;
+            state.continuousResumeOffset = resume.offset;
+            state.iiifBook.currentIndex = target;
+            loadCurrentIiifBookPage();
+          }, 0);
+        }
+      }
+    }
+    setTimeout(() => {
+      trimContinuousPages();
+      scheduleContinuousCheck(400);
+    }, 0);
+  }
+
+  function loadContinuousPage(idx, where) {
+    if (!state.iiifBook || idx < 0 || idx >= state.iiifBook.pages.length) return;
+    state.continuousLoading = true;
+    state.continuousAppend = where;
+    // Mislykket henting skal ikke låse rullen
+    clearTimeout(state.continuousGuardTimer);
+    state.continuousGuardTimer = setTimeout(() => {
+      state.continuousLoading = false;
+      state.continuousAppend = null;
+    }, 20000);
+    state.iiifBook.currentIndex = idx;
+    loadCurrentIiifBookPage();
+  }
+
+  /** Laster neste (eller forrige) side når leseren nærmer seg slutten (eller toppen) av rullen. */
+  function maybeLoadContinuousNeighbour() {
+    if (!continuousActive() || state.continuousLoading) return;
+    if (document.body.dataset.appScreen !== "reader") return;
+    trimContinuousPages();
+    const pages = continuousDividers().map((d) => Number(d.dataset.page));
+    if (pages.length === 0) return;
+    const min = Math.min(...pages);
+    const max = Math.max(...pages);
+    const ch = liquidReader.clientHeight;
+    const st = liquidReader.scrollTop;
+    const remaining = liquidReader.scrollHeight - st - ch;
+    const dir = state.scrollDir ?? 1; // før første rulling: last neste side
+    if (remaining < ch * 2 && dir >= 0 && max + 1 < state.iiifBook.pages.length) {
+      loadContinuousPage(max + 1, "after");
+    } else if (st < ch * 0.75 && dir < 0 && min > 0) {
+      loadContinuousPage(min - 1, "before");
+    }
+  }
+
+  function continuousPullBack() {
+    state.scrollDir = -1;
+    maybeLoadContinuousNeighbour();
+  }
+
+  function scheduleContinuousCheck(delay) {
+    clearTimeout(state.continuousCheckTimer);
+    state.continuousCheckTimer = setTimeout(maybeLoadContinuousNeighbour, delay);
+  }
+
+  function onContinuousScroll() {
+    if (!continuousActive()) return;
+    const st = liquidReader.scrollTop;
+    if (st !== state.lastScrollTop) state.scrollDir = st > (state.lastScrollTop ?? 0) ? 1 : -1;
+    state.lastScrollTop = st;
+    const v = computeVisiblePage();
+    if (v !== null && v !== state.visiblePage) {
+      state.visiblePage = v;
+      const book = state.iiifBook;
+      updateZenPageLabel();
+      if (pageSelect) pageSelect.value = String(v);
+      const label = book.pages[v]?.label || "";
+      pageAnnouncer.textContent = label ? `${label} · ${v + 1} / ${book.pages.length}` : `Side ${v + 1}`;
+      updateCurrentReadingEntry({ pageIndex: v, pageLabel: label });
+    }
+    // Analysen av en ny side tar litt tid: vent til rullingen stopper, med mindre slutten er nær
+    const remaining = liquidReader.scrollHeight - st - liquidReader.clientHeight;
+    const nearEdge =
+      (state.scrollDir >= 0 && remaining < liquidReader.clientHeight * 0.3) ||
+      (state.scrollDir < 0 && st < liquidReader.clientHeight * 0.3);
+    if (nearEdge) maybeLoadContinuousNeighbour();
+    else scheduleContinuousCheck(220);
+  }
+
+  liquidReader.addEventListener(
+    "scroll",
+    // Rullehendelser kommer høyst én gang per bilde; arbeidet er noen få getBoundingClientRect
+    onContinuousScroll,
+    { passive: true }
+  );
+
+  const scrollModeButtons = document.querySelectorAll("[data-scroll-mode]");
+  function syncScrollModeButtons() {
+    scrollModeButtons.forEach((b) => {
+      const on = (b.dataset.scrollMode === "continuous") === Boolean(state.continuousScroll);
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function setScrollMode(continuous) {
+    if (Boolean(state.continuousScroll) === continuous) return;
+    const shown = displayPageIndex();
+    state.continuousScroll = continuous;
+    try {
+      localStorage.setItem(CONTINUOUS_STORAGE_KEY, continuous ? "continuous" : "pages");
+    } catch (err) {
+      // Blokkert lagring: valget gjelder bare denne økten
+    }
+    syncScrollModeButtons();
+    if (state.iiifBook) {
+      // Tegn siden leseren ser på, på nytt i den nye modusen
+      state.iiifBook.currentIndex = shown;
+      loadCurrentIiifBookPage();
+    }
+  }
+
+  try {
+    state.continuousScroll = localStorage.getItem(CONTINUOUS_STORAGE_KEY) === "continuous";
+  } catch (err) {
+    state.continuousScroll = false;
+  }
+  syncScrollModeButtons();
+  scrollModeButtons.forEach((btn) =>
+    btn.addEventListener("click", () => setScrollMode(btn.dataset.scrollMode === "continuous"))
+  );
+
   let pageIndicatorTimer = null;
 
   const PULL_THRESHOLD_TOUCH = 110; // px fingeren må dra forbi kanten
@@ -7200,7 +7513,7 @@
   function flashPageIndicator() {
     if (!state.iiifBook) return;
     releasePull();
-    const idx = state.iiifBook.currentIndex;
+    const idx = displayPageIndex();
     const total = state.iiifBook.pages.length;
     const label = state.iiifBook.pages[idx]?.label;
     const text = label ? `${label} · ${idx + 1} / ${total}` : `Side ${idx + 1} av ${total}`;
@@ -7246,6 +7559,11 @@
       const dx = t.clientX - touchPull.startX;
       const dy = t.clientY - touchPull.startY;
       if (Math.abs(dy) < Math.abs(dx) * 1.2) return;
+      if (continuousActive()) {
+        // Neste side ligger alt under; dra ned øverst i rullen henter forrige side
+        if (dy > 24 && touchPull.atTop) continuousPullBack();
+        return;
+      }
       let dir = 0;
       if (dy < 0 && touchPull.atBottom) dir = 1;
       else if (dy > 0 && touchPull.atTop) dir = -1;
@@ -7285,6 +7603,11 @@
     "wheel",
     (e) => {
       if (e.ctrlKey) return; // knipezoom på styreflate
+      if (continuousActive()) {
+        // Vanlig rulling; neste side lastes inn under. Rulling oppover helt øverst henter forrige side.
+        if (e.deltaY < 0 && isScrolledToEnd(-1)) continuousPullBack();
+        return;
+      }
       const now = performance.now();
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? liquidReader.clientHeight : 1;
       const dx = e.deltaX * unit;
@@ -7442,7 +7765,7 @@
       if (tag === "BUTTON" && e.key === " ") return;
       const dir = e.key === "PageUp" || (e.key === " " && e.shiftKey) ? -1 : 1;
       e.preventDefault();
-      if (isScrolledToEnd(dir)) {
+      if (isScrolledToEnd(dir) && !continuousActive()) {
         turnBookPage(dir, { fromPull: true });
       } else {
         liquidReader.scrollBy({ top: dir * liquidReader.clientHeight * 0.88, behavior: "smooth" });

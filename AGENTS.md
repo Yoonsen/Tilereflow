@@ -43,7 +43,9 @@ Sections in `app.js` (find them with `grep -n '^  // [0-9]\.' app.js`):
 5. Word rendering and vector tracing (`drawWordTokenCanvas`, `traceMode`)
 6. Interactive crop selection
 7. Event listeners
-8. Library (built from `config.js`) and full-screen reader; 8b. reading list (`openDocument`, the single
+8. Library (built from `config.js`) and full-screen reader, page turning, and continuous scrolling
+   (`continuousActive`, `beginContinuousRender`/`finishContinuousRender`: only the live page is analysed,
+   earlier pages stay as `.frozen-page` tiles and are never redrawn from `sourceCanvas`); 8b. reading list (`openDocument`, the single
    entry point for opening anything; `onDocumentPageRendered`; per-book appearance), the open dialogs,
    local files in IndexedDB, and sharing (`#list=` / `#open=` links and `.json` files)
 9. Update banner (`APP_VERSION`, `version.json`)

@@ -1,5 +1,5 @@
 {
-  "version": "1.18.2",
-  "updatedAt": "2026-12-04T14:40:00+01:00",
-  "summary": "Lettere å bla med musehjul og styreflate: hakk på musehjulet forbi slutten av siden legges sammen, og det holder med kortere rulling for å bla."
+  "version": "1.19.0",
+  "updatedAt": "2026-12-04T17:30:00+01:00",
+  "summary": "Kontinuerlig rulling som valg (Aa → Flere valg → Bla: Kontinuerlig): neste side legges inn under den du leser, med et diskret sideskille, og sidetallet og leselisten følger siden du ser på."
 }

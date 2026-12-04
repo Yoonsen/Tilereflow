@@ -8,7 +8,7 @@
   <title>Tilereflow — Bibliotek &amp; Leseflate uten OCR</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=43" />
+  <link rel="stylesheet" href="styles.css?v=44" />
 </head>
 <body data-app-screen="library">
   <!-- Hvitbalanse for originalutklipp (stigningene settes fra app.js ut fra målt papirfarge) -->
@@ -287,7 +287,7 @@
         <summary class="aa-advanced-summary">
           <span class="disclosure-chevron" aria-hidden="true">▸</span>
           <strong>Flere valg</strong>
-          <span class="aa-advanced-hint">Linjebryting, ordskille, tracing</span>
+          <span class="aa-advanced-hint">Linjebryting, bladning, ordskille, tracing</span>
         </summary>
 
         <div class="theme-pills flow-mode-pills" role="group" aria-label="Linjebryting og bredde">
@@ -300,6 +300,16 @@
           </button>
           <button type="button" class="pill-btn" data-flow-mode="lines" aria-pressed="false" title="Tvinger hvert linjeskift fra originalboken til alltid å starte på ny linje">
             Låste originallinjer
+          </button>
+        </div>
+
+        <div class="theme-pills scroll-mode-pills" role="group" aria-label="Bla i boka">
+          <span class="pill-group-label">Bla:</span>
+          <button type="button" class="pill-btn active" data-scroll-mode="pages" aria-pressed="true" title="Én side om gangen; dra eller rull forbi slutten av siden for å bla">
+            Side for side
+          </button>
+          <button type="button" class="pill-btn" data-scroll-mode="continuous" aria-pressed="false" title="Neste side legges inn under den du leser, som én lang rull">
+            Kontinuerlig
           </button>
         </div>
 
@@ -476,7 +486,7 @@
     <button type="button" id="zen-split-btn" hidden></button>
   </div>
 
-  <script src="config.js?v=43" defer></script>
-  <script src="app.js?v=43" defer></script>
+  <script src="config.js?v=44" defer></script>
+  <script src="app.js?v=44" defer></script>
 </body>
 </html>

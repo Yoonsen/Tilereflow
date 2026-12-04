@@ -36,6 +36,8 @@ bildebrikke og la nettleseren bryte linjene på nytt – helt uten OCR. Brukergr
   numbers are shared; local files and appearance stay behind, and the recipient keeps their own settings.
 - **The page stays the unit:** scroll freely within a page; a new drag past its end (finger, trackpad or
   mouse wheel) turns the page, with an indicator showing when to let go. Momentum never turns a page.
+  Prefer one long scroll? Choose *Bla: Kontinuerlig* under *Flere valg*: the next page is analysed and
+  appended below (and the previous one above), and pages far off screen are released to save memory.
 - **One slider from the page to clean text:** from the original word images to vectorised, recoloured text
   (marching squares + Chaikin smoothing) that stays sharp at 300–400 %. Colour presets (paper, white, sepia,
   night), stroke weight and edge sharpness.

@@ -2174,3 +2174,28 @@ input[type="text"] {
 .aa-advanced-slider {
   padding: 0 1rem 0.85rem;
 }
+
+/* Kontinuerlig rulling: sideskille mellom bokssidene i samme rull */
+.liquid-reader.continuous-pages {
+  overflow-anchor: none; /* app.js holder selv leseposisjonen når sider legges til eller fjernes */
+}
+
+.liquid-page-divider {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block: calc(var(--liquid-line-gap, 0.65rem) * 1.5);
+  font: 500 0.72rem/1.2 system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.04em;
+  opacity: 0.6;
+  user-select: none;
+}
+
+.liquid-page-divider::before,
+.liquid-page-divider::after {
+  content: "";
+  flex: 1;
+  border-block-start: 1px solid currentColor;
+  opacity: 0.5;
+}
