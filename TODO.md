@@ -102,6 +102,7 @@ I stedet for tradisjonell panorering/zooming segmenterer appen tekstlinjer og en
 - [x] **v1.16.0 – Deling av leselisten:** «↗ Del eller lagre» gir en lenke med hele listen i URL-fragmentet (`#list=`, JSON komprimert med `CompressionStream` deflate-raw, base64url) og lagring/innlesing som `.json` (`format: "tilereflow-list"`, samme `source` som i `config.js`). «↗ Del» i leseren lenker til én side (`#open=nb:URN…&page=41`, sidetall fra 1). Bare offentlige kilder (NB-URN, http(s)-adresser) deles; lokale filer, testsider og utseende ikke. Mottak viser listen først og fletter inn uten å overskrive egne sider eller innstillinger.
 - [x] **v1.16.3 – Lerretsminne:** Det rensede laget tegnes i skala × skjermtetthet (1–4×, `inkRenderScale`) i stedet for fast 4×, og tegnes på nytt når skalaen endres. Sult s. 15 (203 ord, 65 %, tetthet 2): 97 MB → 14 MB. Gamle ordlerreter nullstilles ved sideskift, fordi Safari på iPhone frigjør lerretsminne sent og hang etter noen sideskift.
 - [x] **v1.16.4 – Overskrifter kuttes ikke:** Når blekket i linjebåndet rekker utenfor den faste høyden rundt grunnlinjen (versaler, store initialer), utvides alle ordene på linjen like mye over og under (leseren midtstiller), nabolinjenes blekk blankes ut (`bandY0`/`bandY1`), og luften trekkes inn med negativ marg (`collapseY`) så brødteksten beholder linjeavstanden. `splitMultiLineBand` deler ikke når stammer går tvers gjennom dalen (`strokesCrossRow`). Sult s. 8 («SULT»), 10 («FØRSTE STYKKE»), 12 (initial) og titler/seksjonsoverskrifter i en PDF er hele; klippede ord på 15 testsider 68 → 37, grunnlinjeavvik ≥ 3 px uendret (11,5 %). `measure()` i `dev/` regner nå grunnlinjen fra midten av utklippet.
+- [x] **v1.17.0 – Figurer og tabeller som bildebrikker:** `detectFigures` finner tabeller fra to eller flere lange, tynne vannrette streker med minst én loddrett renne mellom kolonnene, og figurer fra blekk som ingen tekstord dekker (ord i bånd over 2,2 linjehøyder og linjer med hull over 3 linjehøyder regnes ikke som tekst). Ordene inni tas ut av flyten, og bildet settes inn etter siste linje over (`placeFiguresInLines`). Trykk åpner `#figure-viewer` med tilpass/±, dobbeltklikk, Ctrl+hjul og knip. Ingen falske funn på 18 boksider, spaltedemoen og Wellcome; tabellene i en tospalters PDF og vignetten i Sult s. 8 blir bildebrikker.
 
 ### 🚧 Pågår
 _(Ingenting akkurat nå. Skriv mål, hva som er prøvd, testsider og neste steg her når du starter på noe.)_
@@ -113,8 +114,7 @@ Kjente svakheter å se på:
 - XY-cut: overskrift over to spalter deles hvis ordmellomrommet i overskriften faller i spaltemellomrommet (f.eks. «Norsk Folkeblad»-demoen).
 - Orddeling sys ikke sammen på tvers av spalter/sider.
 - PDF: formler i løpende tekst (ikke viste) med høye tegn kan fortsatt klippes litt.
-- PDF: figurer og tabeller blir ikke bevart som bildebrikker (svært høye bånd forkastes av linjesøket). Fotnoter og løpende topptekst behandles som vanlig tekst.
-- Stor initial (som «D» i Sult s. 12) blir delt over to linjer.
+- Figurer og tabeller (v1.17.0): tabeller uten vannrette streker flyter fortsatt som ord. En tabell som fortsetter på neste side, fanges bare når overskriftsraden står nederst. Figurgjenkjenningen er prøvd på en syntetisk tegning og vignetten i Sult s. 8, ikke på ekte illustrerte bøker. Fotnoter og løpende topptekst behandles som vanlig tekst.
 - I `continuous-liquid-flow` får sammensydde ord fra kursiv småsats av og til et lite mellomrom før andre del (f.eks. «theater historie», bok …300044 s. 100).
 
 ### 🔜 Neste steg (Fase 1.4 & Fase 2)

@@ -8,7 +8,7 @@
   <title>Tilereflow — Bibliotek &amp; Leseflate uten OCR</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css?v=38" />
+  <link rel="stylesheet" href="styles.css?v=39" />
 </head>
 <body data-app-screen="library">
   <!-- Hvitbalanse for originalutklipp (stigningene settes fra app.js ut fra målt papirfarge) -->
@@ -166,6 +166,19 @@
   </dialog>
 
   <div id="share-toast" class="share-toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- VINDU: FIGUR ELLER TABELL I FULL OPPLØSNING (zoom og panorering i alle retninger) -->
+  <dialog id="figure-viewer" class="figure-viewer" aria-label="Forstørret bilde">
+    <div class="figure-viewer-bar">
+      <button type="button" class="figure-viewer-btn" id="figure-zoom-out" aria-label="Forminsk">−</button>
+      <button type="button" class="figure-viewer-btn" id="figure-zoom-fit">Tilpass</button>
+      <button type="button" class="figure-viewer-btn" id="figure-zoom-in" aria-label="Forstørr">+</button>
+      <button type="button" class="figure-viewer-btn figure-viewer-close" data-close-dialog aria-label="Lukk">✕</button>
+    </div>
+    <div class="figure-viewer-scroll" id="figure-viewer-scroll">
+      <canvas id="figure-viewer-canvas"></canvas>
+    </div>
+  </dialog>
 
   <!-- ========================================================================
        DEL 2: DEDIKERT BOKLESER (100% skjermflate + tidsstyrte piller ved trykk)
@@ -463,7 +476,7 @@
     <button type="button" id="zen-split-btn" hidden></button>
   </div>
 
-  <script src="config.js?v=38" defer></script>
-  <script src="app.js?v=38" defer></script>
+  <script src="config.js?v=39" defer></script>
+  <script src="app.js?v=39" defer></script>
 </body>
 </html>

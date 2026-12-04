@@ -1,5 +1,5 @@
 {
-  "version": "1.16.4",
-  "updatedAt": "2026-12-04T12:53:00+01:00",
-  "summary": "Overskrifter og store bokstaver kuttes ikke lenger: utklippene utvides når blekket rekker lenger enn vanlig linjehøyde, og titler i store typer deles ikke på tvers. Linjeavstanden i brødteksten er uendret."
+  "version": "1.17.0",
+  "updatedAt": "2026-12-04T13:38:00+01:00",
+  "summary": "Tabeller og figurer vises som ett bilde i teksten i stedet for å bli delt opp i ord. Trykk på bildet for å se det i full størrelse, forstørre og flytte det i alle retninger."
 }

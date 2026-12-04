@@ -1109,6 +1109,128 @@ button.link-example:focus-visible {
   mix-blend-mode: screen;
 }
 
+/* Figurer og tabeller: ett bilde på egen rad i flyten; trykk åpner forstørret visning */
+.figure-tile {
+  flex: 0 0 100%;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 0.4rem 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.figure-frame {
+  position: relative;
+  display: block;
+  max-width: 100%;
+}
+
+.figure-tile .figure-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.25rem;
+}
+
+.figure-tile-hint {
+  position: absolute;
+  right: 0.35rem;
+  bottom: 0.35rem;
+  display: grid;
+  place-items: center;
+  inline-size: 1.9rem;
+  block-size: 1.9rem;
+  border-radius: 50%;
+  background-color: rgba(20, 23, 30, 0.72);
+  color: #fff;
+  font-size: 1rem;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.figure-tile:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+
+/* Samme hvitbalanse som originalutklippene, så figuren glir inn i papirfargen (og inverteres i natt) */
+.liquid-reader.palette-paper .figure-img,
+.liquid-reader.palette-white .figure-img,
+.liquid-reader.palette-sepia .figure-img {
+  filter: url(#orig-paper-balance);
+  mix-blend-mode: multiply;
+}
+
+.liquid-reader.palette-night .figure-img {
+  filter: url(#orig-paper-balance) grayscale(1) invert(1) sepia(0.2);
+  mix-blend-mode: screen;
+}
+
+.figure-viewer {
+  inline-size: 100vw;
+  block-size: 100dvh;
+  max-inline-size: 100vw;
+  max-block-size: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background-color: #1b1e24;
+  color: #fff;
+}
+
+.figure-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.figure-viewer::backdrop {
+  background-color: rgba(0, 0, 0, 0.6);
+}
+
+.figure-viewer-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  padding: max(0.5rem, env(safe-area-inset-top, 0px)) 0.6rem 0.5rem;
+}
+
+.figure-viewer-btn {
+  min-inline-size: 2.6rem;
+  min-block-size: 2.6rem;
+  padding: 0 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.figure-viewer-close {
+  margin-inline-start: 0.6rem;
+}
+
+.figure-viewer-scroll {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+  padding: 8px;
+}
+
+.figure-viewer-scroll canvas {
+  display: block;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  background-color: #fff;
+}
+
 .liquid-reader.soft-edges .word-ink {
   filter: blur(var(--ink-blur, 0px));
 }

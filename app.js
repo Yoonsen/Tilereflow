@@ -132,9 +132,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.16.4";
+  const APP_VERSION = "1.17.0";
   const APP_RELEASE_SUMMARY =
-    "Overskrifter og store bokstaver kuttes ikke lenger: utklippene utvides når blekket rekker lenger enn vanlig linjehøyde, og titler i store typer deles ikke på tvers. Linjeavstanden i brødteksten er uendret.";
+    "Tabeller og figurer vises som ett bilde i teksten i stedet for å bli delt opp i ord. Trykk på bildet for å se det i full størrelse, forstørre og flytte det i alle retninger.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -3298,6 +3298,21 @@
         medianLineHeight = r.medianLineHeight;
       }
     }
+    // Figurer og tabeller (ikke ved manuelt utsnitt) tas ut av tekstflyten og vises som bilder
+    const figures = state.cropRect ? [] : detectFigures(lines, inkThreshold, medianLineHeight);
+    if (figures.length > 0) {
+      const kept = placeFiguresInLines(lines, figures);
+      lines.length = 0;
+      lines.push(...kept);
+      lines.forEach((line, i) => {
+        line.lineIndex = i;
+        for (const w of line.words) w.lineIndex = i;
+      });
+      words.length = 0;
+      for (const line of lines) words.push(...line.words);
+    }
+    state.detectedFigures = figures;
+
     // Unike ord-ID-er på tvers av blokkene
     words.forEach((w, i) => {
       w.id = i + 1;
@@ -3322,6 +3337,339 @@
     return sorted.length % 2 !== 0
       ? sorted[mid]
       : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+
+  // =========================================================================
+  // 3b. FIGURER OG TABELLER SOM BILDEBRIKKER
+  // =========================================================================
+
+  /**
+   * Finner områder som ikke skal flyte som ord, men vises som ett bilde (trykk for å forstørre):
+   * A) Tabeller med vannrette streker (to eller flere lange, tynne streker over hverandre, og
+   *    minst én loddrett tom renne mellom kolonnene inni).
+   * B) Figurer og annet blekk som ingen ord dekker (illustrasjoner, diagrammer, formler og
+   *    linjer som linjesøket forkastet), i et grovt rutenett rundt ordboksene.
+   * Returnerer [{ x, y, w, h, kind: "table" | "figure" }] i kildepiksler. Alt arbeid er lineært
+   * i antall piksler eller ruter (ingen løkker uten øvre grense).
+   */
+  function detectFigures(lines, inkThreshold, medH) {
+    const W = sourceCanvas.width;
+    const H = sourceCanvas.height;
+    const g = state.gray;
+    if (!g || W < 64 || H < 64 || lines.length === 0) return [];
+    const words = lines.flatMap((l) => l.words);
+    const isInk = (x, y) => g[y * W + x] < inkThreshold;
+    const figures = [];
+
+    // --- A) Tabeller fra vannrette streker ---
+    const minRun = Math.max(Math.round(W * 0.2), Math.round(medH * 8));
+    const maxRuleThick = Math.max(4, Math.round(medH * 0.25));
+    const rules = [];
+    let open = null;
+    for (let y = 0; y < H; y++) {
+      // Lengste blekkløp i raden (tåler hull på 2 px i skannede streker)
+      let best = 0;
+      let bestL = 0;
+      let runL = -1;
+      let lastInk = -10;
+      const row = y * W;
+      for (let x = 0; x < W; x++) {
+        if (g[row + x] < inkThreshold) {
+          if (x - lastInk > 3) runL = x;
+          lastInk = x;
+          if (x - runL + 1 > best) {
+            best = x - runL + 1;
+            bestL = runL;
+          }
+        }
+      }
+      if (best >= minRun) {
+        const x0 = bestL;
+        const x1 = bestL + best - 1;
+        if (open && y === open.y1 + 1 && x0 < open.x1 && x1 > open.x0) {
+          open.y1 = y;
+          open.x0 = Math.min(open.x0, x0);
+          open.x1 = Math.max(open.x1, x1);
+        } else {
+          if (open) rules.push(open);
+          open = { y0: y, y1: y, x0, x1 };
+        }
+      } else if (open && y > open.y1) {
+        rules.push(open);
+        open = null;
+      }
+    }
+    if (open) rules.push(open);
+    const thinRules = rules.filter((r) => r.y1 - r.y0 + 1 <= maxRuleThick);
+
+    const maxRuleGap = H * 0.35;
+    const clusters = [];
+    for (const r of thinRules) {
+      const c = clusters[clusters.length - 1];
+      const overlap = c ? Math.min(c.x1, r.x1) - Math.max(c.x0, r.x0) : 0;
+      const minW = c ? Math.min(c.x1 - c.x0, r.x1 - r.x0) : 0;
+      if (c && overlap >= minW * 0.8 && r.y0 - c.y1 <= maxRuleGap) {
+        c.y1 = r.y1;
+        c.x0 = Math.min(c.x0, r.x0);
+        c.x1 = Math.max(c.x1, r.x1);
+        c.rules.push(r);
+      } else {
+        clusters.push({ x0: r.x0, x1: r.x1, y0: r.y0, y1: r.y1, rules: [r] });
+      }
+    }
+    // Tabell som fortsetter på neste side: bare topp- og overskriftsstrek nederst på siden.
+    // Radene under hører til tabellen, så området utvides ned til siste tekst under.
+    const lastCluster = clusters[clusters.length - 1];
+    if (lastCluster && lastCluster.rules.length === 2 && lastCluster.y1 - lastCluster.y0 <= medH * 3) {
+      const below = words.filter(
+        (w) => w.y > lastCluster.y1 && w.x < lastCluster.x1 && w.x + w.w > lastCluster.x0
+      );
+      const bottom = below.reduce((m, w) => Math.max(m, w.y + w.h), 0);
+      if (below.length > 0 && bottom - lastCluster.y1 <= H * 0.3) lastCluster.y1 = bottom;
+    }
+    for (const c of clusters) {
+      if (c.rules.length < 2 || c.y1 - c.y0 < medH * 1.5) continue;
+      // Tabellceller står i kolonner: det må finnes en loddrett tom renne inni (utenom strekene)
+      const ruleRow = new Uint8Array(c.y1 - c.y0 + 1);
+      // (med 2 px margin: kantutjevnede streker har grå nabolinjer som ellers fyller rennene)
+      for (const r of c.rules) {
+        for (let y = Math.max(c.y0, r.y0 - 2); y <= Math.min(c.y1, r.y1 + 2); y++) ruleRow[y - c.y0] = 1;
+      }
+      const minGutter = Math.max(6, Math.round(medH * 1.2));
+      let gutters = 0;
+      let emptyRun = 0;
+      let seenInk = false;
+      for (let x = c.x0; x <= c.x1; x++) {
+        let ink = false;
+        for (let y = c.y0; y <= c.y1 && !ink; y++) {
+          if (!ruleRow[y - c.y0] && isInk(x, y)) ink = true;
+        }
+        if (ink) {
+          if (seenInk && emptyRun >= minGutter) gutters++;
+          emptyRun = 0;
+          seenInk = true;
+        } else {
+          emptyRun++;
+        }
+      }
+      if (gutters < 1) continue;
+      const pad = 4;
+      figures.push({
+        x: Math.max(0, c.x0 - pad),
+        y: Math.max(0, c.y0 - pad),
+        w: Math.min(W, c.x1 + pad + 1) - Math.max(0, c.x0 - pad),
+        h: Math.min(H, c.y1 + pad + 1) - Math.max(0, c.y0 - pad),
+        kind: "table",
+      });
+    }
+
+    // --- B) Blekk som ingen ord dekker ---
+    const cell = Math.max(4, Math.round(medH / 2));
+    const gw = Math.ceil(W / cell);
+    const gh = Math.ceil(H / cell);
+    const inkCells = new Uint16Array(gw * gh);
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      const cy = Math.floor(y / cell) * gw;
+      for (let x = 0; x < W; x++) {
+        if (g[row + x] < inkThreshold) inkCells[cy + Math.floor(x / cell)]++;
+      }
+    }
+    const covered = new Uint8Array(gw * gh);
+    const markCovered = (x0, y0, x1, y1) => {
+      const cx0 = Math.max(0, Math.floor(x0 / cell));
+      const cx1 = Math.min(gw - 1, Math.floor(x1 / cell));
+      const cy0 = Math.max(0, Math.floor(y0 / cell));
+      const cy1 = Math.min(gh - 1, Math.floor(y1 / cell));
+      for (let cy = cy0; cy <= cy1; cy++) covered.fill(1, cy * gw + cx0, cy * gw + cx1 + 1);
+    };
+    const wordPad = Math.round(medH * 0.35);
+    // «Ord» i et linjebånd som er mye høyere enn en tekstlinje (tightH er båndhøyden), er deler
+    // av en tegning; de dekker ikke blekket (linjen med stor initial i Sult er ca. 1,6 linjehøyder)
+    // Linjesøket kan også dele en tegning i «linjer» med normal høyde (buer, diagonaler); de har
+    // store hull mellom «ordene» (over tre linjehøyder), noe tekst i én spalte ikke har.
+    const isTextWord = (w) => (w.tightH || w.h) <= medH * 2.2;
+    for (const line of lines) {
+      const ws = [...line.words].sort((a, b) => a.x - b.x);
+      let maxGap = 0;
+      for (let i = 1; i < ws.length; i++) maxGap = Math.max(maxGap, ws[i].x - (ws[i - 1].x + ws[i - 1].w));
+      if (maxGap > medH * 3) continue;
+      for (const w of ws) {
+        if (isTextWord(w)) markCovered(w.x - wordPad, w.y - wordPad, w.x + w.w + wordPad, w.y + w.h + wordPad);
+      }
+    }
+    for (const f of figures) markCovered(f.x, f.y, f.x + f.w, f.y + f.h);
+    // Ytterkantene (skygge, sidekant, brett) er aldri figurer
+    const edgeX = Math.ceil((W * 0.03) / cell);
+    const edgeY = Math.ceil((H * 0.025) / cell);
+    const minCellInk = Math.max(2, Math.round(cell * cell * 0.03));
+    const left = new Uint8Array(gw * gh);
+    for (let cy = edgeY; cy < gh - edgeY; cy++) {
+      for (let cx = edgeX; cx < gw - edgeX; cx++) {
+        const i = cy * gw + cx;
+        if (!covered[i] && inkCells[i] >= minCellInk) left[i] = 1;
+      }
+    }
+    // Sammenhengende grupper (naboer inntil 2 ruter unna, så deler av en tegning henger sammen)
+    const seen = new Uint8Array(gw * gh);
+    const queue = new Int32Array(gw * gh);
+    for (let start = 0; start < gw * gh; start++) {
+      if (!left[start] || seen[start]) continue;
+      let qh = 0;
+      let qt = 0;
+      queue[qt++] = start;
+      seen[start] = 1;
+      let minX = gw, maxX = 0, minY = gh, maxY = 0, n = 0;
+      while (qh < qt) {
+        const i = queue[qh++];
+        const cx = i % gw;
+        const cy = (i - cx) / gw;
+        n++;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+        for (let dy = -2; dy <= 2; dy++) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= gh) continue;
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = cx + dx;
+            if (nx < 0 || nx >= gw) continue;
+            const j = ny * gw + nx;
+            if (left[j] && !seen[j]) {
+              seen[j] = 1;
+              queue[qt++] = j;
+            }
+          }
+        }
+      }
+      const bw = (maxX - minX + 1) * cell;
+      const bh = (maxY - minY + 1) * cell;
+      if (bw < medH * 4 || bh < medH * 2 || n < 12) continue;
+      const pad = Math.round(medH * 0.25);
+      const x = Math.max(0, minX * cell - pad);
+      const y = Math.max(0, minY * cell - pad);
+      figures.push({
+        x,
+        y,
+        w: Math.min(W, (maxX + 1) * cell + pad) - x,
+        h: Math.min(H, (maxY + 1) * cell + pad) - y,
+        kind: "figure",
+      });
+    }
+
+    // Slå sammen overlappende områder (en figur med tabellstreker, deler av en tegning)
+    let merged = true;
+    while (merged) {
+      merged = false;
+      for (let i = 0; i < figures.length && !merged; i++) {
+        for (let j = i + 1; j < figures.length && !merged; j++) {
+          const a = figures[i];
+          const b = figures[j];
+          if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) {
+            const x = Math.min(a.x, b.x);
+            const y = Math.min(a.y, b.y);
+            figures[i] = {
+              x,
+              y,
+              w: Math.max(a.x + a.w, b.x + b.w) - x,
+              h: Math.max(a.y + a.h, b.y + b.h) - y,
+              kind: a.kind === "table" || b.kind === "table" ? "table" : "figure",
+            };
+            figures.splice(j, 1);
+            merged = true;
+          }
+        }
+      }
+    }
+    // Linjer som henger helt inntil en figur (buebiter øverst i en tegning, akseverdier), og
+    // der alle «ordene» ligger innenfor figurens bredde, hører til figuren
+    const attach = Math.round(medH * 0.5);
+    for (const f of figures) {
+      if (f.kind !== "figure") continue;
+      let grew = true;
+      for (let guard = 0; grew && guard < 20; guard++) {
+        grew = false;
+        for (const line of lines) {
+          const ws = line.words;
+          if (ws.length === 0 || ws.every((w) => wordCenterInside(w, f))) continue;
+          const lx0 = Math.min(...ws.map((w) => w.x));
+          const lx1 = Math.max(...ws.map((w) => w.x + w.w));
+          const ly0 = Math.min(...ws.map((w) => w.tightY ?? w.y));
+          const ly1 = Math.max(...ws.map((w) => (w.tightY ?? w.y) + (w.tightH || w.h)));
+          const inside = lx0 >= f.x - attach && lx1 <= f.x + f.w + attach;
+          const touches = ly1 >= f.y - attach && ly0 <= f.y + f.h + attach;
+          if (!inside || !touches) continue;
+          const x = Math.min(f.x, lx0);
+          const y = Math.min(f.y, Math.floor(ly0) - 2);
+          f.w = Math.max(f.x + f.w, lx1) - x;
+          f.h = Math.max(f.y + f.h, Math.ceil(ly1) + 2) - y;
+          f.x = x;
+          f.y = y;
+          grew = true;
+        }
+      }
+    }
+
+    // Et område som sluker nesten hele siden, er ikke en figur i teksten (da vises siden som før)
+    const totalWords = words.length;
+    return figures.filter((f) => {
+      const inside = words.filter((w) => wordCenterInside(w, f)).length;
+      return !(totalWords > 20 && inside > totalWords * 0.7);
+    });
+  }
+
+  function wordCenterInside(w, f) {
+    const cx = w.x + w.w / 2;
+    const cy = w.y + w.h / 2;
+    return cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
+  }
+
+  /**
+   * Tar ordene inni figurene ut av tekstflyten og finner hvor hver figur skal stå i
+   * leserekkefølgen: etter siste linje over den som overlapper vannrett.
+   */
+  function placeFiguresInLines(lines, figures) {
+    if (figures.length === 0) return lines;
+    const removed = new Set();
+    for (const line of lines) {
+      for (const w of line.words) {
+        if (figures.some((f) => wordCenterInside(w, f))) removed.add(w);
+      }
+    }
+    for (const line of lines) {
+      for (const w of line.words) {
+        if (w.joinWithNextWord && removed.has(w.joinWithNextWord)) {
+          w.joinWithNextWord = null;
+          w.hasTrailingHyphen = false;
+        }
+        if (w.joinedToPrevWord && !removed.has(w)) {
+          const prev = lines.flatMap((l) => l.words).find((p) => p.joinWithNextWord === w);
+          if (!prev) w.joinedToPrevWord = false;
+        }
+      }
+      line.words = line.words.filter((w) => !removed.has(w));
+    }
+    const kept = lines.filter((l) => l.words.length > 0);
+    for (const f of figures) {
+      let after = -1;
+      let before = -1;
+      kept.forEach((l, i) => {
+        const lx0 = Math.min(...l.words.map((w) => w.x));
+        const lx1 = Math.max(...l.words.map((w) => w.x + w.w));
+        if (lx1 < f.x || lx0 > f.x + f.w) return;
+        if (l.yTop < f.y) after = i;
+        else if (before < 0) before = i;
+      });
+      f.afterLine = after >= 0 ? after : before >= 0 ? before - 1 : kept.length - 1;
+    }
+    // Linjen etter en figur begynner på nytt avsnitt
+    for (const f of figures) {
+      const next = kept[f.afterLine + 1];
+      if (next) next.isParagraphStart = true;
+    }
+    return kept;
   }
 
   // =========================================================================
@@ -4161,6 +4509,145 @@
   }
 
   /**
+   * Figur eller tabell som ett bilde i flyten (egen rad, aldri bredere enn leseflaten).
+   * Trykk åpner bildet i full oppløsning med zoom og panorering i alle retninger.
+   */
+  function createFigureTile(fig) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "figure-tile";
+    btn.setAttribute(
+      "aria-label",
+      fig.kind === "table" ? "Tabell. Trykk for å forstørre." : "Bilde. Trykk for å forstørre."
+    );
+    const c = document.createElement("canvas");
+    c.className = "figure-img";
+    c.width = fig.w;
+    c.height = fig.h;
+    c.dataset.origW = String(fig.w);
+    c.getContext("2d").drawImage(sourceCanvas, fig.x, fig.y, fig.w, fig.h, 0, 0, fig.w, fig.h);
+    c.style.width = `${(fig.w * state.scaleFactor).toFixed(1)}px`;
+    const frame = document.createElement("span");
+    frame.className = "figure-frame";
+    frame.appendChild(c);
+    const hint = document.createElement("span");
+    hint.className = "figure-tile-hint";
+    hint.setAttribute("aria-hidden", "true");
+    hint.textContent = "⤢";
+    frame.appendChild(hint);
+    btn.appendChild(frame);
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openFigureViewer(fig);
+    });
+    return btn;
+  }
+
+  const figureViewer = document.getElementById("figure-viewer");
+  const figureViewerScroll = document.getElementById("figure-viewer-scroll");
+  const figureViewerCanvas = document.getElementById("figure-viewer-canvas");
+  const figureView = { w: 1, h: 1, zoom: 1, fit: 1 };
+
+  function figureFitZoom() {
+    const availW = Math.max(100, figureViewerScroll.clientWidth - 16);
+    const availH = Math.max(100, figureViewerScroll.clientHeight - 16);
+    return Math.min(availW / figureView.w, availH / figureView.h, 4);
+  }
+
+  /** Setter zoom og holder punktet (px, py) i visningen (standard: midten) på samme sted. */
+  function setFigureZoom(zoom, px = null, py = null) {
+    const minZoom = Math.min(figureView.fit, 1) * 0.5;
+    const z = Math.max(minZoom, Math.min(8, zoom));
+    const el = figureViewerScroll;
+    const ox = px ?? el.clientWidth / 2;
+    const oy = py ?? el.clientHeight / 2;
+    const cx = (el.scrollLeft + ox) / (figureView.w * figureView.zoom);
+    const cy = (el.scrollTop + oy) / (figureView.h * figureView.zoom);
+    figureView.zoom = z;
+    figureViewerCanvas.style.width = `${(figureView.w * z).toFixed(1)}px`;
+    figureViewerCanvas.style.height = `${(figureView.h * z).toFixed(1)}px`;
+    el.scrollLeft = cx * figureView.w * z - ox;
+    el.scrollTop = cy * figureView.h * z - oy;
+  }
+
+  function openFigureViewer(fig) {
+    if (!figureViewer) return;
+    figureView.w = fig.w;
+    figureView.h = fig.h;
+    figureViewerCanvas.width = fig.w;
+    figureViewerCanvas.height = fig.h;
+    figureViewerCanvas
+      .getContext("2d")
+      .drawImage(sourceCanvas, fig.x, fig.y, fig.w, fig.h, 0, 0, fig.w, fig.h);
+    figureViewer.showModal();
+    figureView.fit = figureFitZoom();
+    figureView.zoom = figureView.fit;
+    setFigureZoom(figureView.fit);
+    figureViewerScroll.scrollTo(0, 0);
+  }
+
+  if (figureViewer) {
+    const zoomBtn = (id, fn) => document.getElementById(id)?.addEventListener("click", fn);
+    zoomBtn("figure-zoom-in", () => setFigureZoom(figureView.zoom * 1.5));
+    zoomBtn("figure-zoom-out", () => setFigureZoom(figureView.zoom / 1.5));
+    zoomBtn("figure-zoom-fit", () => setFigureZoom(figureView.fit));
+    figureViewer.addEventListener("close", () => {
+      // Frigjør lerretsminnet (Safari på iPhone)
+      figureViewerCanvas.width = 0;
+      figureViewerCanvas.height = 0;
+    });
+    // Dobbeltklikk/-trykk veksler mellom tilpasset og forstørret rundt punktet
+    figureViewerScroll.addEventListener("dblclick", (e) => {
+      const r = figureViewerScroll.getBoundingClientRect();
+      const target = figureView.zoom > figureView.fit * 1.2 ? figureView.fit : Math.max(1, figureView.fit * 2.5);
+      setFigureZoom(target, e.clientX - r.left, e.clientY - r.top);
+    });
+    // Ctrl + hjul (knip på styreflate)
+    figureViewerScroll.addEventListener(
+      "wheel",
+      (e) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        const r = figureViewerScroll.getBoundingClientRect();
+        setFigureZoom(figureView.zoom * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
+      },
+      { passive: false }
+    );
+    // Knip med to fingre; én finger panorerer som vanlig rulling
+    let pinch = null;
+    const pinchInfo = (t) => {
+      const r = figureViewerScroll.getBoundingClientRect();
+      return {
+        d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY),
+        x: (t[0].clientX + t[1].clientX) / 2 - r.left,
+        y: (t[0].clientY + t[1].clientY) / 2 - r.top,
+      };
+    };
+    figureViewerScroll.addEventListener(
+      "touchstart",
+      (e) => {
+        if (e.touches.length === 2) pinch = { ...pinchInfo(e.touches), zoom: figureView.zoom };
+      },
+      { passive: true }
+    );
+    figureViewerScroll.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!pinch || e.touches.length !== 2) return;
+        e.preventDefault();
+        const p = pinchInfo(e.touches);
+        if (pinch.d > 0) setFigureZoom((pinch.zoom * p.d) / pinch.d, p.x, p.y);
+      },
+      { passive: false }
+    );
+    const endPinch = (e) => {
+      if (e.touches.length < 2) pinch = null;
+    };
+    figureViewerScroll.addEventListener("touchend", endPinch, { passive: true });
+    figureViewerScroll.addEventListener("touchcancel", endPinch, { passive: true });
+  }
+
+  /**
    * Safari på iPhone frigjør lerretsminne sent og har et fast tak for hele fanen. Uten dette
    * kan fanen henge eller ordene bli blanke etter noen sideskift.
    */
@@ -4202,8 +4689,16 @@
 
     const fragment = document.createDocumentFragment();
     const lineMetrics = [];
+    const figures = state.detectedFigures || [];
+    const appendFigures = (afterLine) => {
+      for (const fig of figures) {
+        if (fig.afterLine === afterLine) fragment.appendChild(createFigureTile(fig));
+      }
+    };
+    appendFigures(-1);
 
     state.detectedLines.forEach((line, lineIdx) => {
+      if (lineIdx > 0) appendFigures(lineIdx - 1);
       if (line.isParagraphStart) {
         const br = document.createElement("div");
         br.className = "liquid-paragraph-break";
@@ -4324,6 +4819,8 @@
         }
       }
     });
+
+    appendFigures(state.detectedLines.length - 1);
 
     // Linjebreddene brukes av evaluateSmartLineFlow til å avgjøre om originalens linjeskift
     // får plass. (Tidligere ble 85-persentilen brukt; da ble de 15 % bredeste linjene brutt, og
@@ -4465,6 +4962,9 @@
         c.style.width = `${Math.round(origW * state.scaleFactor)}px`;
         c.style.height = `${Math.round(origH * state.scaleFactor)}px`;
       }
+    });
+    liquidReader.querySelectorAll(".figure-img").forEach((c) => {
+      c.style.width = `${(Number(c.dataset.origW) * state.scaleFactor).toFixed(1)}px`;
     });
     liquidReader.querySelectorAll(".word-stack[data-collapse-y]").forEach((stack) => {
       const collapse = Number(stack.dataset.collapseY);
@@ -6531,6 +7031,7 @@
     // - Trykk i høyre ytterkant (88..100%) -> Neste side
     // - Trykk ellers på siden -> Vis de flytende pillene i 4.2 sekunder (eller skjul dem hvis de allerede vises)!
     if (absX < 12 && absY < 12 && dt < 380) {
+      if (e.target.closest(".figure-tile")) return;
       const aaOpen = aaSettingsSheet && !aaSettingsSheet.hasAttribute("hidden");
       if (aaOpen) {
         const labOpen = document.getElementById("trace-lab-details")?.hasAttribute("open");

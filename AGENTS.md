@@ -35,7 +35,8 @@ Sections in `app.js` (find them with `grep -n '^  // [0-9]\.' app.js`):
 2. Loading from file, clipboard, IIIF (`api.nb.no/catalog/v1`, page cache `pageImageCache`) and PDF
    (`openPdfDocument`, `renderPdfPage`, page cache `pdfPageCache`)
 3. Image analysis: greyscale, integral image / adaptive threshold, Otsu, text blocks (`detectTextBlocks`),
-   line and word segmentation (`segmentRegion`)
+   line and word segmentation (`segmentRegion`); 3b. figures and tables as image tiles (`detectFigures`:
+   horizontal rules with column gutters, and ink no text word covers; `placeFiguresInLines`)
 4. Overlay drawing of word boxes and the crop
 5. Word rendering and vector tracing (`drawWordTokenCanvas`, `traceMode`)
 6. Interactive crop selection
