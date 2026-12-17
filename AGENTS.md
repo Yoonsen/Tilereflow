@@ -64,7 +64,8 @@ Sharing format (`buildSharePayload`, `itemsFromPayload`): `{ "format": "tilerefl
 [{ "source": { "nbUrn": "…" }, "title", "author", "pageIndex" }] }`, with the same `source` objects as `config.js`
 (only `nbUrn`, `manifest`, `pdf`, `image`, `link`; http(s) only). A list link carries it in the fragment as
 `#list=z<base64url of deflate-raw JSON>`; a page link is `#open=<reading key>&page=<1-based page>`, optionally with `&q=<word or "phrase">`, which
-highlights the hits from the book's IIIF Content Search service (section 8c). Appearance,
+highlights the hits from the book's IIIF Content Search service (section 8c). `#add=<reading key>[,<reading key>…]` adds
+the items to the reading list without opening them (`addSharedToReadingList`) and shows the library with a confirmation. Appearance,
 local files and synthetic pages are never shared, and every received item goes through `sanitizeSharedItem`.
 Fragments are never sent to the server; only `q` goes to the book's own search service (the provider in the manifest).
 

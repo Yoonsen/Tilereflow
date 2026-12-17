@@ -1,5 +1,5 @@
 {
-  "version": "1.22.0",
-  "updatedAt": "2026-12-17T17:20:00+01:00",
-  "summary": "Lenker med &q=<ord> (f.eks. fra konkordansen i neo-dhlab) markerer treffene i gult på siden, og «forrige/neste treff» blar gjennom alle treff i boken."
+  "version": "1.23.0",
+  "updatedAt": "2026-12-17T18:10:00+01:00",
+  "summary": "Lenker med #add=nb:<URN> (f.eks. «Legg i leselisten» i neo-dhlab) legger boka i leselisten uten å åpne den, og viser biblioteket med en bekreftelse."
 }

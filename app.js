@@ -135,9 +135,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.22.0";
+  const APP_VERSION = "1.23.0";
   const APP_RELEASE_SUMMARY =
-    "Lenker med &q=<ord> (f.eks. fra konkordansen i neo-dhlab) markerer treffene i gult på siden, og «forrige/neste treff» blar gjennom alle treff i boken.";
+    "Lenker med #add=nb:<URN> (f.eks. «Legg i leselisten» i neo-dhlab) legger boka i leselisten uten å åpne den, og viser biblioteket med en bekreftelse.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -7228,6 +7228,10 @@
       }
       return false;
     }
+    if (params.has("add")) {
+      await addSharedToReadingList(params.get("add"));
+      return false;
+    }
     if (params.has("open")) {
       const source = sourceFromKey(params.get("open"));
       if (!source) {
@@ -7246,22 +7250,131 @@
     return false;
   }
 
+  /**
+   * #add=<nøkkel>[,<nøkkel>…] (f.eks. #add=nb:URN:NBN:no-nb_digibok_…): legger bøkene i leselisten
+   * uten å åpne dem, og viser biblioteket med en bekreftelse. Brukes av «Legg i leselisten» i
+   * neo-dhlab, som åpner lenken i en ny fane (lagringen i en iframe er skilt fra Tilereflow selv).
+   */
+  async function addSharedToReadingList(value) {
+    // Komma skiller nøkler bare der neste nøkkel begynner (adresser kan selv inneholde komma)
+    const keys = String(value || "")
+      .split(/,(?=(?:nb|manifest|pdf|image|link):)/)
+      .map((k) => k.trim())
+      .filter(Boolean)
+      .slice(0, SHARE_MAX_ITEMS);
+    const seen = new Set();
+    const sources = [];
+    for (const k of keys) {
+      const source = sourceFromKey(k);
+      const key = source && readingKeyFor(source);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      sources.push({ key, source });
+    }
+    openLibraryScreen();
+    if (sources.length === 0) {
+      showShareToast("Lenken kan ikke legges i leselisten");
+      return;
+    }
+
+    const now = Date.now();
+    const added = [];
+    const existing = [];
+    sources.forEach(({ key, source }, i) => {
+      const entry = findReadingEntry(key);
+      if (entry) {
+        existing.push(entry);
+        return;
+      }
+      // Øverst i leselisten, i lenkens rekkefølge; foreløpig tittel til metadata er hentet
+      const fresh = { key, source, title: guessTitleFromSource(source), titleIsGuess: true, openedAt: now - i };
+      readingList.push(fresh);
+      added.push(fresh);
+    });
+    if (added.length) {
+      saveReadingList();
+      renderReadingList();
+      // Tittel, forfatter og omslag før bekreftelsen (høyst noen sekunder)
+      await Promise.all(
+        added.map((entry) =>
+          Promise.race([fetchSourceMeta(entry.source), new Promise((r) => setTimeout(() => r(null), 6000))])
+            .then((meta) => {
+              const current = findReadingEntry(entry.key);
+              if (!meta || !current || !current.titleIsGuess) return;
+              const fields = { title: meta.title, titleIsGuess: false };
+              if (meta.author && !current.author) fields.author = meta.author;
+              if (meta.cover && !current.cover) fields.cover = meta.cover;
+              Object.assign(entry, fields);
+              upsertReadingEntry(entry.key, fields);
+            })
+            .catch(() => {})
+        )
+      );
+    }
+
+    readingListSection?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const name = (e) => e.title || "Dokument";
+    if (sources.length === 1) {
+      showShareToast(added.length ? `Lagt til i leselisten: ${name(added[0])}` : `Står allerede i leselisten: ${name(existing[0])}`);
+    } else {
+      const parts = [];
+      if (added.length) parts.push(added.length === 1 ? "1 bok lagt til i leselisten" : `${added.length} bøker lagt til i leselisten`);
+      if (existing.length) parts.push(`${existing.length} sto der fra før`);
+      showShareToast(parts.join(", "));
+    }
+  }
+
+  /** Foreløpig tittel ut fra kilden: filnavn eller vertsnavn (NB: URN-en). */
+  function guessTitleFromSource(source) {
+    if (source.nbUrn) return source.nbUrn;
+    try {
+      const u = new URL(source.manifest || source.pdf || source.image || source.link);
+      return isPdfUrl(u.href) ? decodeURIComponent(u.pathname.split("/").pop()) : u.hostname;
+    } catch (err) {
+      return "Dokument";
+    }
+  }
+
+  /** Tittel, forfatter og omslag fra NBs katalog-API eller fra IIIF-manifestet, ellers null. */
+  async function fetchSourceMeta(source) {
+    if (source.nbUrn) {
+      const resp = await fetch(`https://api.nb.no/catalog/v1/items?q=${encodeURIComponent(source.nbUrn)}&size=5`);
+      if (!resp.ok) return null;
+      const items = (await resp.json())?._embedded?.items || [];
+      const urn = source.nbUrn.toLowerCase();
+      const item = items.find((it) => it?.metadata?.identifiers?.urn?.toLowerCase() === urn);
+      if (!item?.metadata?.title) return null;
+      return {
+        title: cleanText(item.metadata.title),
+        author: cleanText((item.metadata.creators || []).join(", ")),
+        cover: cleanHttpUrl(item._links?.thumbnail_medium?.href || "") || "",
+      };
+    }
+    if (source.manifest) {
+      const resp = await fetch(source.manifest);
+      if (!resp.ok) return null;
+      const title = cleanText(iiifLabelText((await resp.json())?.label));
+      return title ? { title } : null;
+    }
+    return null;
+  }
+
   /** Fjerner delingsfragmentet fra adresselinja, så det ikke behandles på nytt ved omlasting. */
   function clearShareHash() {
-    if (/^#(list|open)=/.test(location.hash)) history.replaceState(null, "", appBaseUrl() + location.search);
+    if (/^#(list|open|add)=/.test(location.hash)) history.replaceState(null, "", appBaseUrl() + location.search);
   }
 
   function isOwnShareLink(text) {
     try {
       const u = new URL(text);
-      return /^#(list|open)=/.test(u.hash) && u.origin === location.origin;
+      return /^#(list|open|add)=/.test(u.hash) && u.origin === location.origin;
     } catch (err) {
       return false;
     }
   }
 
   window.addEventListener("hashchange", () => {
-    if (!/^#(list|open)=/.test(location.hash)) return;
+    if (!/^#(list|open|add)=/.test(location.hash)) return;
     handleShareHash(location.hash).finally(clearShareHash);
   });
 
@@ -8564,7 +8677,7 @@
   renderReadingList();
   const mostRecent = readingList[0];
   const startItem = APP_CONFIG.startItem ? libraryItemsById.get(APP_CONFIG.startItem) : null;
-  const sharedHash = /^#(list|open)=/.test(location.hash) ? location.hash : null;
+  const sharedHash = /^#(list|open|add)=/.test(location.hash) ? location.hash : null;
   const opensShared = sharedHash ? /^#open=/.test(sharedHash) : false;
   if (sharedHash) {
     // Delt lenke: en side åpnes i leseren, en liste vises først i et vindu
