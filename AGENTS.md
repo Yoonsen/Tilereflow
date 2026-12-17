@@ -50,7 +50,9 @@ Sections in `app.js` (find them with `grep -n '^  // [0-9]\.' app.js`):
    (`continuousActive`, `beginContinuousRender`/`finishContinuousRender`: only the live page is analysed,
    earlier pages stay as `.frozen-page` tiles and are never redrawn from `sourceCanvas`); 8b. reading list (`openDocument`, the single
    entry point for opening anything; `onDocumentPageRendered`; per-book appearance), the open dialogs,
-   local files in IndexedDB, and sharing (`#list=` / `#open=` links and `.json` files)
+   local files in IndexedDB, and sharing (`#list=` / `#open=` links and `.json` files); 8c. search hits from a
+   share link's `q` (`requestBookSearch`, `runBookSearch`: IIIF Content Search boxes scaled to the analysis
+   canvas, `markSearchHitToken` gives tiles the class `search-hit`, `#search-hit-bar` steps between hits)
 9. Update banner (`APP_VERSION`, `version.json`)
 
 Shared state lives in the `state` object near the top of `app.js`. Browser storage: `tilereflow_appearance`
@@ -61,9 +63,10 @@ stays in the reader's browser.
 Sharing format (`buildSharePayload`, `itemsFromPayload`): `{ "format": "tilereflow-list", "version": 1, "items":
 [{ "source": { "nbUrn": "…" }, "title", "author", "pageIndex" }] }`, with the same `source` objects as `config.js`
 (only `nbUrn`, `manifest`, `pdf`, `image`, `link`; http(s) only). A list link carries it in the fragment as
-`#list=z<base64url of deflate-raw JSON>`; a page link is `#open=<reading key>&page=<1-based page>`. Appearance,
+`#list=z<base64url of deflate-raw JSON>`; a page link is `#open=<reading key>&page=<1-based page>`, optionally with `&q=<word or "phrase">`, which
+highlights the hits from the book's IIIF Content Search service (section 8c). Appearance,
 local files and synthetic pages are never shared, and every received item goes through `sanitizeSharedItem`.
-Fragments are never sent to the server.
+Fragments are never sent to the server; only `q` goes to the book's own search service (the provider in the manifest).
 
 ## Running and testing
 

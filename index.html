@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#213f6c" />
-  <link rel="stylesheet" href="styles.css?v=48" />
+  <link rel="stylesheet" href="styles.css?v=49" />
 </head>
 <body data-app-screen="library">
   <!-- Hvitbalanse for originalutklipp (stigningene settes fra app.js ut fra målt papirfarge) -->
@@ -206,6 +206,14 @@
         <select id="page-select" aria-label="Velg side i boken"></select>
       </div>
       <button type="button" id="next-page-btn" class="hud-pill-btn">Neste →</button>
+    </div>
+
+    <!-- TREFF FRA TEKSTSØK (#open=…&q=…): vises så lenge et søk er aktivt -->
+    <div id="search-hit-bar" class="search-hit-bar" role="toolbar" aria-label="Treff i boken" hidden>
+      <button type="button" id="search-prev-btn" class="hud-pill-btn" aria-label="Forrige treff" title="Forrige treff">‹</button>
+      <span id="search-hit-label" class="search-hit-label" aria-live="polite"></span>
+      <button type="button" id="search-next-btn" class="hud-pill-btn" aria-label="Neste treff" title="Neste treff">›</button>
+      <button type="button" id="search-close-btn" class="hud-pill-btn search-close-btn" aria-label="Avslutt søket" title="Fjern markeringen">✕</button>
     </div>
 
     <!-- SKUFF / POPOVER FOR "Aa Utseende": størrelse, original ↔ renset, farger, strek, kant, linjeavstand; resten under «Flere valg» -->
@@ -488,7 +496,7 @@
     <button type="button" id="zen-split-btn" hidden></button>
   </div>
 
-  <script src="config.js?v=48" defer></script>
-  <script src="app.js?v=48" defer></script>
+  <script src="config.js?v=49" defer></script>
+  <script src="app.js?v=49" defer></script>
 </body>
 </html>

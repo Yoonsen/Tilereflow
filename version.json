@@ -1,5 +1,5 @@
 {
-  "version": "1.21.0",
-  "updatedAt": "2026-12-04T20:30:00+01:00",
-  "summary": "Tilereflow kan installeres som app. I Chrome og Edge på datamaskin dukker den da opp under «Åpne med» for PDF-er og bilder."
+  "version": "1.22.0",
+  "updatedAt": "2026-12-17T17:20:00+01:00",
+  "summary": "Lenker med &q=<ord> (f.eks. fra konkordansen i neo-dhlab) markerer treffene i gult på siden, og «forrige/neste treff» blar gjennom alle treff i boken."
 }

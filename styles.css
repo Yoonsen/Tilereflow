@@ -2213,3 +2213,75 @@ input[type="text"] {
 .liquid-reader.square-script.preserve-original-lines .liquid-line-break + .cjk-space-before {
   margin-inline-start: 0;
 }
+
+/* Treff fra tekstsøket (#open=…&q=…): gul markør bak ordbrikken. Originalen er multiplisert
+   (natt: «screen») inn i bakgrunnen, så markeringen vises både ved boksiden og renset tekst. */
+.liquid-reader .word-token.search-hit {
+  background-color: rgba(255, 210, 0, 0.5);
+  box-shadow: 0 0 0 2px rgba(255, 210, 0, 0.5);
+}
+
+.liquid-reader .word-token.search-hit-current {
+  background-color: rgba(255, 196, 0, 0.75);
+  box-shadow: 0 0 0 2px rgba(255, 196, 0, 0.75), 0 0 0 4px rgba(217, 119, 6, 0.7);
+}
+
+.liquid-reader.palette-night .word-token.search-hit {
+  background-color: rgba(150, 115, 0, 0.6);
+  box-shadow: 0 0 0 2px rgba(150, 115, 0, 0.6);
+}
+
+.liquid-reader.palette-night .word-token.search-hit-current {
+  background-color: rgba(175, 130, 0, 0.8);
+  box-shadow: 0 0 0 2px rgba(175, 130, 0, 0.8), 0 0 0 4px rgba(251, 191, 36, 0.8);
+}
+
+.search-hit-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(2.25rem, env(safe-area-inset-bottom, 0px) + 1.8rem);
+  z-index: 91;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-inline-size: calc(100vw - 1rem);
+  padding: 0.3rem 0.45rem;
+  border-radius: 999px;
+  background-color: rgba(20, 23, 30, 0.86);
+  color: #f8fafc;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 210, 0, 0.45);
+  transition: bottom 0.22s ease;
+}
+
+.search-hit-bar[hidden] {
+  display: none;
+}
+
+/* Når bunnpillene (sideblading) vises, flyttes treffpillen over dem */
+.reader-view.hud-visible .search-hit-bar {
+  bottom: max(5.4rem, env(safe-area-inset-bottom, 0px) + 4.9rem);
+}
+
+.search-hit-label {
+  font-size: 0.82rem;
+  font-weight: 650;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-hit-bar .hud-pill-btn {
+  padding: 0.3rem 0.7rem;
+  flex: none;
+}
+
+.search-hit-bar .search-close-btn {
+  padding-inline: 0.55rem;
+  background-color: transparent;
+  border-color: transparent;
+}

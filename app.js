@@ -98,6 +98,7 @@
 
   // Applikasjonstilstand (optimaliserte standardverdier: Renset blekk på papirtone, høy glatting, lav pre-blur, god blekkfylde)
   const state = {
+    search: null,          // Tekstsøk fra delingslenken (#open=…&q=…), se del 8c
     sourceImageData: null, // Full ImageData fra sourceCanvas (etter ev. deskew)
     gray: null,            // Uint8Array gråtoner for hele bildet
     otsuThreshold: 140,    // Automatisk beregnet terskel
@@ -134,9 +135,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.21.0";
+  const APP_VERSION = "1.22.0";
   const APP_RELEASE_SUMMARY =
-    "Tilereflow kan installeres som app. I Chrome og Edge på datamaskin dukker den da opp under «Åpne med» for PDF-er og bilder.";
+    "Lenker med &q=<ord> (f.eks. fra konkordansen i neo-dhlab) markerer treffene i gult på siden, og «forrige/neste treff» blar gjennom alle treff i boken.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -838,6 +839,9 @@
           if (!img) return null;
           const labelText = iiifLabelText(c?.label);
           const hasLabel = labelText && labelText !== "-";
+          // Canvas-ID og -bredde: treff fra tekstsøket (IIIF Content Search) har bokser i canvas-piksler
+          img.canvasId = String(c?.["@id"] || c?.id || "").split("#")[0];
+          img.canvasWidth = Number(c?.width) || 0;
           if (img.isNb) {
             // NB: sidenummeret står sist i bilde-ID-en (…_0011)
             const tailId = img.serviceId ? img.serviceId.split("_").pop() : String(idx + 1);
@@ -888,10 +892,13 @@
               : "Levert via IIIF"),
         pages,
         currentIndex: startIdx,
+        searchService: iiifSearchServiceUrl(manifest),
+        docKey: state.currentDoc?.key || null,
       };
 
       renderIiifBookNavigator();
       loadCurrentIiifBookPage();
+      maybeStartPendingSearch();
     } catch (err) {
       statsBar.innerHTML = `
         <span class="stat-chip" style="color: var(--accent-warm)">
@@ -5387,6 +5394,8 @@
       }
     };
     appendFigures(-1);
+    // Treff fra tekstsøket (#open=…&q=…) på siden som tegnes nå, i analyseoppløsningen
+    const pageHits = searchHitBoxesForRenderedPage();
 
     state.detectedLines.forEach((line, lineIdx) => {
       if (lineIdx > 0) appendFigures(lineIdx - 1);
@@ -5430,6 +5439,7 @@
           token.classList.add("hyphen-orig-next-part");
         }
         if (word.cjkSpaceBefore) token.classList.add("cjk-space-before");
+        markSearchHitToken(token, pageHits, word);
         if (state.selectedWord && state.selectedWord.id === word.id) {
           token.classList.add("active-word");
         }
@@ -5473,6 +5483,7 @@
             mergedToken.classList.add("paragraph-indent-token");
           }
           mergedToken.dataset.wordId = String(word.id);
+          markSearchHitToken(mergedToken, pageHits, word, nextWord);
           mergedToken.title = `Sammensydd orddeling (linje ${line.lineIndex + 1} + ${line.lineIndex + 2})`;
 
           // Første del uten bindestrek ("bok")
@@ -5522,6 +5533,7 @@
     state.lineWidthMetrics = lineMetrics;
 
     finishContinuousRender(fragment, place);
+    afterSearchHitRender();
 
     // Velg første ord med litt lengde som standard i lupen hvis ingen er valgt ennå
     if (!state.selectedWord && state.detectedWords.length > 0) {
@@ -6600,6 +6612,7 @@
   async function openDocument(source, meta = {}, { pageIndex = null, showReader = true, file = null } = {}) {
     const key = readingKeyFor(source);
     if (!key) return;
+    if (state.search && state.search.key !== key) clearBookSearch();
     const existing = findReadingEntry(key);
     const now = Date.now();
 
@@ -7195,6 +7208,7 @@
     const key = source.nbUrn ? `nb:${source.nbUrn}` : readingKeyFor(source);
     let hash = `open=${encodeURIComponent(key).replace(/%3A/gi, ":").replace(/%2F/gi, "/")}`;
     if (state.iiifBook) hash += `&page=${state.iiifBook.currentIndex + 1}`;
+    if (state.search?.key === doc.key && state.search.q) hash += `&q=${encodeURIComponent(state.search.q)}`;
     shareOrCopy(`${appBaseUrl()}#${hash}`, doc.title || "Tilereflow").then((how) => {
       if (how === "copied") showShareToast("Lenken til siden er kopiert");
     });
@@ -7221,7 +7235,12 @@
         return false;
       }
       const page = Number.parseInt(params.get("page") || "", 10);
-      openDocument(source, {}, { pageIndex: Number.isInteger(page) && page > 0 ? page - 1 : null });
+      const pageIndex = Number.isInteger(page) && page > 0 ? page - 1 : null;
+      const q = (params.get("q") || "").trim().slice(0, SEARCH_MAX_QUERY_LENGTH);
+      if (q) requestBookSearch(readingKeyFor(source), q, pageIndex);
+      await openDocument(source, {}, { pageIndex });
+      // Allerede åpen bok (ingen ny manifestlasting): søk med det manifestet som er lastet
+      if (q) maybeStartPendingSearch();
       return true;
     }
     return false;
@@ -7439,6 +7458,7 @@
   }
 
   function updateZenPageLabel() {
+    if (state.search) renderSearchBar();
     if (state.iiifBook) {
       const shown = displayPageIndex();
       const page = state.iiifBook.pages[shown];
@@ -8116,6 +8136,333 @@
         liquidReader.scrollBy({ top: dir * liquidReader.clientHeight * 0.88, behavior: "smooth" });
       }
     }
+  });
+
+  // =========================================================================
+  // 8c. SØK I BOKEN: TREFF FRA IIIF CONTENT SEARCH SOM MARKERTE ORDBRIKKER
+  //
+  // En delingslenke kan ha &q=<ord eller "frase"> (f.eks. fra konkordansen i neo-dhlab).
+  // Bokens søketjeneste (service i manifestet, hos NB /catalog/v1/contentsearch/<id>/search)
+  // gir ordbokser (#xywh i canvas-piksler) for hvert treff. Ordbrikker med midtpunktet inni en
+  // slik boks får gul markering, og «forrige/neste treff» blar gjennom alle treff i boken.
+  // Tilgangen styres av tilbyderen; svarer ikke tjenesten, vises bare en melding.
+  // =========================================================================
+  const SEARCH_MAX_QUERY_LENGTH = 200;
+  const SEARCH_MAX_RESULT_PAGES = 10; // øvre grense for «next»-sider i søkesvaret
+  const SEARCH_MAX_HITS = 5000;
+  const searchBar = document.getElementById("search-hit-bar");
+  const searchLabel = document.getElementById("search-hit-label");
+  const searchPrevBtn = document.getElementById("search-prev-btn");
+  const searchNextBtn = document.getElementById("search-next-btn");
+  const searchCloseBtn = document.getElementById("search-close-btn");
+
+  /** Søketjenesten i et IIIF-manifest (Search API 0/1 i v2, SearchService1/2 i v3), eller null. */
+  function iiifSearchServiceUrl(manifest) {
+    const services = [].concat(manifest?.service || []);
+    for (const svc of services) {
+      const id = svc?.["@id"] || svc?.id;
+      const kind = `${svc?.profile || ""} ${svc?.type || svc?.["@type"] || ""}`;
+      if (id && /search/i.test(kind) && /^https?:\/\//i.test(id)) return String(id);
+    }
+    return null;
+  }
+
+  /** Husker søket fra lenken; det kjøres når bokens manifest er lastet. */
+  function requestBookSearch(key, q, pageIndex) {
+    clearBookSearch();
+    state.search = { key, q, startPage: pageIndex, status: "pending", hits: [], current: -1, pendingScroll: null };
+    renderSearchBar();
+  }
+
+  function maybeStartPendingSearch() {
+    const search = state.search;
+    const book = state.iiifBook;
+    if (!search || search.status !== "pending" || !book || book.docKey !== search.key) return;
+    if (!book.searchService) {
+      search.status = "unavailable";
+      renderSearchBar();
+      return;
+    }
+    search.status = "loading";
+    renderSearchBar();
+    runBookSearch(search, book).catch((err) => {
+      if (state.search !== search) return;
+      search.status = "error";
+      search.error = err?.message || String(err);
+      renderSearchBar();
+    });
+  }
+
+  async function runBookSearch(search, book) {
+    const resources = new Map();
+    const rawHits = [];
+    let url = `${book.searchService}${book.searchService.includes("?") ? "&" : "?"}q=${encodeURIComponent(search.q)}`;
+    for (let n = 0; url && n < SEARCH_MAX_RESULT_PAGES; n++) {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      // Search API 0/1: resources (annotasjoner) + hits (grupperer annotasjoner per treff)
+      for (const r of data.resources || []) {
+        const id = r?.["@id"] || r?.id;
+        if (id) resources.set(id, r);
+      }
+      if (Array.isArray(data.hits) && data.hits.length) {
+        for (const h of data.hits) rawHits.push([].concat(h.annotations || []));
+      } else {
+        // Uten hits (eller Search API 2: items): hver annotasjon er ett treff
+        for (const r of data.resources || data.items || []) rawHits.push([r?.["@id"] || r?.id || r]);
+      }
+      for (const r of data.items || []) {
+        const id = r?.id;
+        if (id) resources.set(id, r);
+      }
+      const next = data.next || data.within?.next;
+      url = typeof next === "string" ? next : next?.["@id"] || next?.id || null;
+      if (rawHits.length >= SEARCH_MAX_HITS) break;
+    }
+    if (state.search !== search) return;
+
+    const pageByCanvas = new Map();
+    book.pages.forEach((p, idx) => {
+      if (p.canvasId) pageByCanvas.set(p.canvasId, idx);
+    });
+    const hits = [];
+    for (const annotationIds of rawHits.slice(0, SEARCH_MAX_HITS)) {
+      const boxes = [];
+      for (const a of annotationIds) {
+        const res = typeof a === "string" ? resources.get(a) : a;
+        const target = searchAnnotationTarget(res) || (typeof a === "string" ? a : "");
+        const box = parseSearchTarget(target, pageByCanvas, book.pages);
+        if (box) boxes.push(box);
+      }
+      if (boxes.length === 0) continue;
+      hits.push({ page: boxes[0].page, boxes: boxes.filter((b) => b.page === boxes[0].page) });
+    }
+    hits.sort((a, b) => a.page - b.page || a.boxes[0].y - b.boxes[0].y || a.boxes[0].x - b.boxes[0].x);
+
+    search.hits = hits;
+    search.byPage = new Map();
+    hits.forEach((h, i) => {
+      if (!search.byPage.has(h.page)) search.byPage.set(h.page, []);
+      search.byPage.get(h.page).push(i);
+    });
+    search.status = "ready";
+    // Første treff på siden lenken pekte på (ellers ingen valgt: «neste» går fra siden man står på)
+    const startPage = Number.isInteger(search.startPage) ? search.startPage : book.currentIndex;
+    const onStart = search.byPage.get(startPage);
+    search.current = onStart ? onStart[0] : -1;
+    renderSearchBar();
+    // Siden kan allerede være tegnet: merk brikkene der nå og rull til treffet
+    if (onStart) search.pendingScroll = search.current;
+    remarkLiveSearchHits();
+    afterSearchHitRender();
+  }
+
+  /** «on» (v0/v1) eller «target» (v2) i en søkeannotasjon, som streng. */
+  function searchAnnotationTarget(res) {
+    if (!res) return "";
+    const t = res.on ?? res.target;
+    if (typeof t === "string") return t;
+    const first = Array.isArray(t) ? t[0] : t;
+    if (typeof first === "string") return first;
+    if (first?.selector?.value && (first.full || first.source)) {
+      const src = first.full || first.source;
+      return `${typeof src === "string" ? src : src["@id"] || src.id}#${first.selector.value}`;
+    }
+    return first?.["@id"] || first?.id || "";
+  }
+
+  /** «<canvas>#xywh=x,y,w,h» → { page, x, y, w, h } i canvas-piksler, eller null. */
+  function parseSearchTarget(target, pageByCanvas, pages) {
+    const m = String(target).match(/^([^#]*)#xywh=(?:pixel:)?(-?[\d.]+),(-?[\d.]+),([\d.]+),([\d.]+)/);
+    if (!m) return null;
+    let page = pageByCanvas.get(m[1]);
+    if (page === undefined) {
+      // NB: annotasjons-ID-en ender på samme sidehale som bilde-ID-en (…_0011)
+      const tail = m[1].split("_").pop();
+      const idx = pages.findIndex((p) => p.tailId && p.tailId === tail);
+      if (idx < 0) return null;
+      page = idx;
+    }
+    return { page, x: +m[2], y: +m[3], w: +m[4], h: +m[5] };
+  }
+
+  /** Treffboksene på siden som er analysert nå, skalert til analyseoppløsningen. */
+  function searchHitBoxesForRenderedPage() {
+    const search = state.search;
+    const book = state.iiifBook;
+    if (!search || search.status !== "ready" || !book || book.docKey !== search.key) return null;
+    const pageIdx = book.currentIndex;
+    const ids = search.byPage.get(pageIdx);
+    if (!ids) return null;
+    const page = book.pages[pageIdx];
+    const scale = page?.canvasWidth ? sourceCanvas.width / page.canvasWidth : 1;
+    const boxes = [];
+    for (const hitIdx of ids) {
+      for (const b of search.hits[hitIdx].boxes) {
+        // Litt slingringsmonn: søkeboksene og ordbrikkene er målt hver for seg
+        const pad = b.h * 0.15;
+        boxes.push({ hitIdx, x: (b.x - pad) * scale, y: (b.y - pad) * scale, w: (b.w + 2 * pad) * scale, h: (b.h + 2 * pad) * scale });
+      }
+    }
+    return boxes;
+  }
+
+  /** Gir ordbrikken klassen search-hit (og data-hit) når et av ordene ligger i en treffboks. */
+  function markSearchHitToken(token, pageHits, ...words) {
+    if (!pageHits) return;
+    for (const word of words) {
+      if (!word) continue;
+      const box = pageHits.find(
+        (b) =>
+          wordCenterInside(word, b) ||
+          wordCenterInside({ x: b.x + b.w / 2 - 0.5, y: b.y + b.h / 2 - 0.5, w: 1, h: 1 }, word)
+      );
+      if (box) {
+        token.classList.add("search-hit");
+        token.classList.toggle("search-hit-current", box.hitIdx === state.search.current);
+        token.dataset.hit = String(box.hitIdx);
+        return;
+      }
+    }
+  }
+
+  /** Merker brikkene på den levende siden på nytt (når søkesvaret kommer etter tegningen). */
+  function remarkLiveSearchHits() {
+    const pageHits = searchHitBoxesForRenderedPage();
+    if (!pageHits) return;
+    const byId = new Map(state.detectedWords.map((w) => [String(w.id), w]));
+    liquidReader.querySelectorAll(":scope > .word-token:not(.frozen-page)").forEach((token) => {
+      const word = byId.get(token.dataset.wordId);
+      if (!word) return;
+      markSearchHitToken(token, pageHits, word, token.classList.contains("hyphen-merged-token") ? word.joinWithNextWord : null);
+    });
+  }
+
+  /** Etter tegning: rull til treffet som venter (når siden er ferdig plassert). */
+  function afterSearchHitRender() {
+    const search = state.search;
+    if (!search || search.pendingScroll === null) return;
+    const hit = search.hits[search.pendingScroll];
+    if (!hit || !state.iiifBook || hit.page !== state.iiifBook.currentIndex) return;
+    const hitIdx = search.pendingScroll;
+    search.pendingScroll = null;
+    // applyLoadedImageToCanvases setter scrollTop synkront etter tegningen; vent til etter det
+    // Umiddelbar rulling (myk rulling kan avbrytes av at siden legges på plass), og en ny sjekk
+    // litt senere i tilfelle naboside eller blekk ble lagt til i mellomtiden
+    // (setTimeout, ikke requestAnimationFrame: det står stille i en skjult fane)
+    setTimeout(() => {
+      if (!scrollToSearchHit(hitIdx, { reportMissing: true, smooth: false })) return;
+      setTimeout(() => {
+        if (state.search?.current !== hitIdx) return;
+        const el = liquidReader.querySelector(".word-token.search-hit-current");
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const box = liquidReader.getBoundingClientRect();
+        if (r.bottom < box.top || r.top > box.bottom) scrollToSearchHit(hitIdx, { smooth: false });
+      }, 500);
+    }, 0);
+  }
+
+  function scrollToSearchHit(hitIdx, { reportMissing = false, smooth = true } = {}) {
+    liquidReader.querySelectorAll(".word-token.search-hit-current").forEach((el) => el.classList.remove("search-hit-current"));
+    const tokens = [...liquidReader.querySelectorAll(`.word-token[data-hit="${hitIdx}"]`)].filter(
+      (el) => el.offsetParent !== null // sammensydde og originale orddelingsbrikker vises ikke samtidig
+    );
+    tokens.forEach((el) => el.classList.add("search-hit-current"));
+    if (tokens.length === 0) {
+      if (reportMissing) showShareToast("Fant ikke treffet blant ordbrikkene på siden");
+      return false;
+    }
+    tokens[0].scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+    return true;
+  }
+
+  /** Går til treff nummer hitIdx: rull hvis brikken er i leseren, ellers bla til siden. */
+  function goToSearchHit(hitIdx) {
+    const search = state.search;
+    const book = state.iiifBook;
+    if (!search || search.status !== "ready" || !book) return;
+    const hit = search.hits[hitIdx];
+    if (!hit) return;
+    search.current = hitIdx;
+    renderSearchBar();
+    if (scrollToSearchHit(hitIdx)) return;
+    if (hit.page === book.currentIndex && book.docKey === search.key && state.currentDoc?.loaded) {
+      showShareToast("Fant ikke treffet blant ordbrikkene på siden");
+      return;
+    }
+    search.pendingScroll = hitIdx;
+    book.currentIndex = hit.page;
+    loadCurrentIiifBookPage();
+    updateZenPageLabel();
+    flashPageIndicator();
+  }
+
+  function stepSearchHit(dir) {
+    const search = state.search;
+    if (!search || search.status !== "ready" || search.hits.length === 0) return;
+    let target;
+    if (search.current >= 0) {
+      target = search.current + dir;
+    } else {
+      // Ingen treff valgt ennå: første treff etter (eller siste før) siden man står på
+      const page = displayPageIndex();
+      target =
+        dir > 0
+          ? search.hits.findIndex((h) => h.page >= page)
+          : search.hits.findLastIndex((h) => h.page <= page);
+    }
+    if (target >= 0 && target < search.hits.length) goToSearchHit(target);
+  }
+
+  function renderSearchBar() {
+    if (!searchBar) return;
+    const search = state.search;
+    searchBar.hidden = !search;
+    document.getElementById("reader-view")?.classList.toggle("has-search-bar", Boolean(search));
+    if (!search) return;
+    // Frasen vises uten egne anførselstegn (de står i guillemetene rundt)
+    const plain = search.q.replace(/^["“”«»']+|["“”«»']+$/g, "") || search.q;
+    const q = plain.length > 40 ? `${plain.slice(0, 39)}…` : plain;
+    let text;
+    if (search.status === "pending" || search.status === "loading") text = `Søker etter «${q}» …`;
+    else if (search.status === "unavailable") text = "Søk i teksten er ikke tilgjengelig for dette dokumentet";
+    else if (search.status === "error") text = `Søket ga ikke svar (${search.error}). Teksten kan være utilgjengelig.`;
+    else if (search.hits.length === 0) text = `Ingen treff for «${q}»`;
+    else if (search.current >= 0) text = `«${q}»: treff ${search.current + 1} av ${search.hits.length}`;
+    else text = `«${q}»: ${search.hits.length} treff`;
+    searchLabel.textContent = text;
+    const ready = search.status === "ready" && search.hits.length > 0;
+    const page = displayPageIndex();
+    searchPrevBtn.disabled =
+      !ready || (search.current >= 0 ? search.current <= 0 : !search.hits.some((h) => h.page <= page));
+    searchNextBtn.disabled =
+      !ready ||
+      (search.current >= 0 ? search.current >= search.hits.length - 1 : !search.hits.some((h) => h.page >= page));
+  }
+
+  function clearBookSearch() {
+    if (!state.search) return;
+    state.search = null;
+    liquidReader.querySelectorAll(".word-token.search-hit").forEach((el) => {
+      el.classList.remove("search-hit", "search-hit-current");
+      delete el.dataset.hit;
+    });
+    renderSearchBar();
+  }
+
+  searchPrevBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    stepSearchHit(-1);
+  });
+  searchNextBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    stepSearchHit(1);
+  });
+  searchCloseBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    clearBookSearch();
   });
 
   // =========================================================================
