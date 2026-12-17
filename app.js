@@ -98,6 +98,7 @@
 
   // Applikasjonstilstand (optimaliserte standardverdier: Renset blekk på papirtone, høy glatting, lav pre-blur, god blekkfylde)
   const state = {
+    docMeasure: null,      // Bokens vanlige satsbredde: { id, metric, pageWidest } (updateDocumentMeasure)
     search: null,          // Tekstsøk fra delingslenken (#open=…&q=…), se del 8c
     sourceImageData: null, // Full ImageData fra sourceCanvas (etter ev. deskew)
     gray: null,            // Uint8Array gråtoner for hele bildet
@@ -135,9 +136,9 @@
     iiifBook: null, // { title, pages: [{ label, serviceId }], currentIndex }
   };
 
-  const APP_VERSION = "1.23.0";
+  const APP_VERSION = "1.23.1";
   const APP_RELEASE_SUMMARY =
-    "Lenker med #add=nb:<URN> (f.eks. «Legg i leselisten» i neo-dhlab) legger boka i leselisten uten å åpne den, og viser biblioteket med en bekreftelse.";
+    "Spalten i leseren krymper ikke lenger til en smal stripe når neste side er en planside, en tittelside eller har bilde over kort tekst; den holder bokens vanlige satsbredde.";
 
   // Hurtigminne (RAM-cache) for ferdig nedlastede IIIF-boksider (URL -> HTMLImageElement)
   const pageImageCache = new Map();
@@ -5531,6 +5532,7 @@
     // får plass. (Tidligere ble 85-persentilen brukt; da ble de 15 % bredeste linjene brutt, og
     // siste ord ble stående alene på en egen rad – «spøkelsesavsnitt».)
     state.lineWidthMetrics = lineMetrics;
+    updateDocumentMeasure(lineMetrics);
 
     finishContinuousRender(fragment, place);
     afterSearchHitRender();
@@ -5701,21 +5703,70 @@
    *   slik at originallinjen ville blitt brutt på midten, glir den sømløst over i
    *   kontinuerlig fri flyt (continuous-liquid-flow)!
    */
+  /**
+   * Nødvendig bredde i px for én originallinje: ordbredder + mellomrom + 2 px marg per ordbrikke
+   * + innrykk på første linje i avsnitt (samme mål som CSS-en bruker).
+   */
+  function lineMetricPx(m) {
+    const wordGapPx = Math.round(8 * state.scaleFactor);
+    return (
+      m.wordSum * state.scaleFactor +
+      Math.max(0, m.count - 1) * wordGapPx +
+      m.count * 2 +
+      (m.indent ? wordGapPx * 2.35 : 0)
+    );
+  }
+
+  // Bokens vanlige satsbredde, målt på sider med nok linjer. Spalten i leseren er én bredde for
+  // hele rullen (også frosne sider i kontinuerlig rulling), og den skal ikke krympe til en smal
+  // stripe fordi siden som sist ble analysert, er en planside med kort bildetekst, en tittelside
+  // eller et vers (Under tropenes himmel …2014092208013, indeks 5–9: 523 → 289 px).
+  const MEASURE_MIN_LINES = 8;
+  const MEASURE_PERCENTILE = 0.8; // robust mot enkeltlinjer fra bilder eller rusk
+
+  /** Samme bok også når manifestet lastes på nytt (delingslenke, sidevalg fra en lenke). */
+  function bookIdentity(book) {
+    const first = book.pages[0] || {};
+    return `${first.canvasId || first.serviceId || first.imageUrl || book.title}|${book.pages.length}`;
+  }
+
+  function updateDocumentMeasure(lineMetrics) {
+    // Knyttet til boken (manifestet/PDF-en) som er lastet; enkeltbilder har bare sin egen side
+    const book = state.iiifBook;
+    if (!book) {
+      state.docMeasure = null;
+      return;
+    }
+    const id = bookIdentity(book);
+    if (!state.docMeasure || state.docMeasure.id !== id) state.docMeasure = { id, metric: null, pageWidest: new Map() };
+    // Bredeste linje per side: frosne sider beholder sine egne linjeskift, så spalten må romme
+    // den bredeste linjen på alle sider som ligger i leseren (ellers brekkes ett ord ned)
+    let widest = null;
+    for (const m of lineMetrics) if (!widest || lineMetricPx(m) > lineMetricPx(widest)) widest = m;
+    if (widest) state.docMeasure.pageWidest.set(book.currentIndex, widest);
+    if (lineMetrics.length < MEASURE_MIN_LINES) return;
+    const sorted = [...lineMetrics].sort((a, b) => lineMetricPx(a) - lineMetricPx(b));
+    const typical = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * MEASURE_PERCENTILE))];
+    const known = state.docMeasure.metric;
+    if (!known || lineMetricPx(typical) > lineMetricPx(known)) state.docMeasure.metric = typical;
+  }
+
   function evaluateSmartLineFlow() {
     if (!liquidReader) return;
-    const wordGapPx = Math.round(8 * state.scaleFactor);
-    // Nødvendig bredde for den bredeste originallinjen: ordbredder + mellomrom + 2 px marg per
-    // ordbrikke + innrykk på første linje i avsnitt (samme mål som CSS-en bruker)
-    const tokenPadPx = 2;
-    const indentPx = wordGapPx * 2.35;
     let widestLinePx = 0;
     for (const m of state.lineWidthMetrics || []) {
-      const px =
-        m.wordSum * state.scaleFactor +
-        Math.max(0, m.count - 1) * wordGapPx +
-        m.count * tokenPadPx +
-        (m.indent ? indentPx : 0);
+      const px = lineMetricPx(m);
       if (px > widestLinePx) widestLinePx = px;
+    }
+    // Aldri smalere enn bokens vanlige satsbredde (se updateDocumentMeasure)
+    const measure = state.docMeasure;
+    if (measure && state.iiifBook && measure.id === bookIdentity(state.iiifBook)) {
+      if (measure.metric) widestLinePx = Math.max(widestLinePx, lineMetricPx(measure.metric));
+      // … og aldri smalere enn den bredeste linjen på en frossen side i rullen
+      liquidReader.querySelectorAll(":scope > .liquid-page-divider").forEach((d) => {
+        const m = measure.pageWidest.get(Number(d.dataset.page));
+        if (m) widestLinePx = Math.max(widestLinePx, lineMetricPx(m));
+      });
     }
     const naturalLinePx = Math.ceil(widestLinePx || 640 * state.scaleFactor) + 8;
 

@@ -1,5 +1,5 @@
 {
-  "version": "1.23.0",
-  "updatedAt": "2026-12-17T18:10:00+01:00",
-  "summary": "Lenker med #add=nb:<URN> (f.eks. «Legg i leselisten» i neo-dhlab) legger boka i leselisten uten å åpne den, og viser biblioteket med en bekreftelse."
+  "version": "1.23.1",
+  "updatedAt": "2026-12-17T19:30:00+01:00",
+  "summary": "Spalten i leseren krymper ikke lenger til en smal stripe når neste side er en planside, en tittelside eller har bilde over kort tekst; den holder bokens vanlige satsbredde."
 }
